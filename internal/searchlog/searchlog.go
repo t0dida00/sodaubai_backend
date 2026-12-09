@@ -29,6 +29,10 @@ const (
 // keeping diacritics ("Quán" and "quan" are different searches). ok is false
 // for keywords that should not be recorded.
 func NormalizeQuery(q string) (normalized string, ok bool) {
+	// Code typed in the search box is searched for (shown escaped), but never kept in the log
+	if httpx.HasCode(q) {
+		return "", false
+	}
 	q = strings.ToLower(strings.Join(strings.Fields(norm.NFC.String(q)), " "))
 	n := utf8.RuneCountInString(q)
 	return q, n >= minRunes && n <= maxRunes

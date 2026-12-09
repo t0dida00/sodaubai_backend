@@ -121,6 +121,8 @@ type Activity struct {
 	// bot.update, news_source.create, news_source.update.
 	Action  string          `json:"action"`
 	Details json.RawMessage `json:"details"`
+	// Kind is what the action did, the "status" its log is filtered by (Kinds).
+	Kind string `json:"kind"`
 	// Post is nil for an action not on a post.
 	Post *PostRef `json:"post"`
 	// Target names the channel, account or news site of a settings action; "" otherwise.
@@ -252,16 +254,28 @@ func (s *Service) CrawlsPage(ctx context.Context, status, groupID string, page, 
 	return CrawlLog{Items: items, Total: int(total), Page: page, PageSize: size, Channels: channels}, nil
 }
 
-// Activity returns one page of the activity log in a category ("" for all).
-func (s *Service) Activity(ctx context.Context, category string, page int) (ActivityLog, error) {
-	return s.ActivityPage(ctx, category, page, PageSize, Range{})
+// Kinds are the kinds of action of each category: what a log's "status"
+// filter offers (see ListActivity).
+var Kinds = map[string][]string{
+	"posts":     {"created", "edited", "published", "rejected", "removed", "draft"},
+	"takedowns": {"done", "dismissed", "open"},
+	"settings":  {"settings", "channel", "bot", "news_source"},
 }
 
-// ActivityPage is Activity with pages of size entries (1 to MaxPageSize).
-func (s *Service) ActivityPage(ctx context.Context, category string, page, size int, rng Range) (ActivityLog, error) {
+// Activity returns one page of the activity log in a category ("" for all).
+func (s *Service) Activity(ctx context.Context, category string, page int) (ActivityLog, error) {
+	return s.ActivityPage(ctx, category, "", page, PageSize, Range{})
+}
+
+// ActivityPage is Activity with pages of size entries (1 to MaxPageSize), only
+// the actions of one kind ("" for all; one of the category's Kinds).
+func (s *Service) ActivityPage(ctx context.Context, category, kind string, page, size int, rng Range) (ActivityLog, error) {
 	size = sizeOf(size)
 	if category != "" && !slices.Contains(Categories, category) {
 		return ActivityLog{}, httpx.Invalid("Invalid log category")
+	}
+	if kind != "" && !slices.Contains(Kinds[category], kind) {
+		return ActivityLog{}, httpx.Invalid("Invalid status for this log")
 	}
 	countRows, err := s.q.CountActivityByCategory(ctx)
 	if err != nil {
@@ -280,9 +294,9 @@ func (s *Service) ActivityPage(ctx context.Context, category string, page, size 
 	if category != "" {
 		total = counts[category]
 	}
-	// Counts stay per category over all time; the total follows the date range
-	if rng.From != nil || rng.Before != nil {
-		n, err := s.q.CountActivity(ctx, sqlc.CountActivityParams{Category: optional(category), FromAt: rng.From, BeforeAt: rng.Before})
+	// Counts stay per category over all time; the total follows the status and the date range
+	if kind != "" || rng.From != nil || rng.Before != nil {
+		n, err := s.q.CountActivity(ctx, sqlc.CountActivityParams{Category: optional(category), Kind: optional(kind), FromAt: rng.From, BeforeAt: rng.Before})
 		if err != nil {
 			return ActivityLog{}, err
 		}
@@ -290,7 +304,7 @@ func (s *Service) ActivityPage(ctx context.Context, category string, page, size 
 	}
 	page = clampPage(page, total, size)
 	rows, err := s.q.ListActivity(ctx, sqlc.ListActivityParams{
-		Category: optional(category), FromAt: rng.From, BeforeAt: rng.Before,
+		Category: optional(category), Kind: optional(kind), FromAt: rng.From, BeforeAt: rng.Before,
 		MaxItems: int32(size), Skip: int32((page - 1) * size),
 	})
 	if err != nil {
@@ -299,7 +313,7 @@ func (s *Service) ActivityPage(ctx context.Context, category string, page, size 
 	items := make([]Activity, len(rows))
 	for i, r := range rows {
 		a := Activity{
-			ID: r.ID, At: post.InVietnam(r.CreatedAt), Editor: r.EditorName, Category: r.Category,
+			ID: r.ID, At: post.InVietnam(r.CreatedAt), Editor: r.EditorName, Category: r.Category, Kind: r.Kind,
 			Action: r.Action, Details: json.RawMessage(r.Details), Target: r.Target,
 		}
 		if len(a.Details) == 0 {
@@ -316,7 +330,7 @@ func (s *Service) ActivityPage(ctx context.Context, category string, page, size 
 // Register mounts the Monitor routes on r (editors only):
 //
 //	GET /admin/monitor/crawls?status&group&from&to&page&pageSize    → CrawlLog
-//	GET /admin/monitor/activity?category&from&to&page&pageSize      → ActivityLog
+//	GET /admin/monitor/activity?category&status&from&to&page&pageSize → ActivityLog
 //
 // from and to are calendar days (YYYY-MM-DD, Vietnam time), both included.
 //
@@ -340,7 +354,7 @@ func Register(r *httpx.Router, svc *Service, authSvc *auth.Service, logger *slog
 			httpx.Respond(w, req, logger, nil, err)
 			return
 		}
-		log, err := svc.ActivityPage(req.Context(), q.Get("category"), pageOf(q.Get("page")), sizeParam(q.Get("pageSize")), rng)
+		log, err := svc.ActivityPage(req.Context(), q.Get("category"), q.Get("status"), pageOf(q.Get("page")), sizeParam(q.Get("pageSize")), rng)
 		httpx.Respond(w, req, logger, log, err)
 	}))
 }

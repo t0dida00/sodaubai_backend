@@ -4,6 +4,9 @@
 //  1. Duplicates: a post whose content repeats an earlier post is marked as
 //     its duplicate and removed: rejected at once and left out of the admin
 //     lists, then deleted like any rejected post; the earlier one is kept.
+//     Once analyzed (step 4), a post is also compared by who and where: the
+//     same participant (initials included) in the same place, confirmed by
+//     the repost judge, makes it a duplicate too (entities.go).
 //  2. Topics: the site's topics the post is about (posts.categories / tags).
 //  3. Location: the province or city where it happened (posts.location).
 //  4. Participants: the people, shops and organizations involved.
@@ -89,7 +92,9 @@ func (s *Service) RunOnce(ctx context.Context) (Result, error) {
 	if res.Checked, res.Duplicates, err = s.dedup(ctx, q); err != nil {
 		return res, err
 	}
-	res.Analyzed, err = s.fields(ctx, q)
+	var byEntity int
+	res.Analyzed, byEntity, err = s.fields(ctx, q)
+	res.Duplicates += byEntity
 	return res, err
 }
 
@@ -183,17 +188,30 @@ func cut(text string) string { return classifier.Text("", text) }
 // fields runs the topic, location and participant agents on each unique
 // draft not analyzed yet: one request per post, each agent with its own
 // rules and its own part of the answer.
-func (s *Service) fields(ctx context.Context, q *sqlc.Queries) (int, error) {
+//
+// Once a post has its participants and location, it is compared by who and
+// where (sameStory): a repeat found that way is removed like any duplicate.
+// It returns how many posts were analyzed and how many of them were found to
+// repeat another post that way.
+func (s *Service) fields(ctx context.Context, q *sqlc.Queries) (done, duplicates int, err error) {
 	posts, err := q.ListAnalysisPending(ctx, BatchSize)
-	if err != nil {
-		return 0, err
+	if err != nil || len(posts) == 0 {
+		return 0, 0, err
 	}
-	done := 0
+	// Posts already analyzed that a post of this batch may repeat; the batch's own posts join it as they are done
+	rows, err := q.ListEntityPool(ctx, sameDay(posts[0].PostedAt))
+	if err != nil {
+		return 0, 0, err
+	}
+	known := make([]entityPost, len(rows))
+	for i, r := range rows {
+		known[i] = entityPost{id: r.ID, content: r.Content, participants: r.Participants, location: r.Location, day: sameDay(r.PostedAt)}
+	}
 	for _, p := range posts {
 		text := classifier.Text(p.Summary, p.Content)
 		answer, err := s.model.Complete(ctx, fieldsPrompt, text)
 		if err != nil {
-			return done, err
+			return done, duplicates, err
 		}
 		found, err := parseFields(answer, text)
 		if err != nil { // nothing usable: the fields stay empty, as when the post says nothing
@@ -224,11 +242,67 @@ func (s *Service) fields(ctx context.Context, q *sqlc.Queries) (int, error) {
 			Participants: found.Participants, SearchFolded: textmatch.Fold(searchText),
 		})
 		if err != nil {
-			return done, err
+			return done, duplicates, err
 		}
 		done++
+
+		me := entityPost{id: p.ID, content: p.Content, participants: found.Participants, location: location, day: sameDay(p.PostedAt)}
+		original, err := s.sameStory(ctx, me, known)
+		if err != nil {
+			return done, duplicates, err
+		}
+		if original == nil {
+			if len(me.participants) > 0 && me.location != "" {
+				known = append(known, me)
+			}
+			continue
+		}
+		n, err := q.MarkEntityDuplicate(ctx, sqlc.MarkEntityDuplicateParams{ID: p.ID, DuplicateOf: original})
+		if err != nil {
+			return done, duplicates, err
+		}
+		if n > 0 {
+			duplicates++
+		}
 	}
-	return done, nil
+	return done, duplicates, nil
+}
+
+// entityPost is a post as the who-and-where check sees it.
+type entityPost struct {
+	id, content  string
+	participants []string
+	location     string
+	day          time.Time
+}
+
+// sameStory returns the id of a post of the same day that p repeats by who
+// and where: it names someone p names (initials included) and happened in the
+// same place, and the repost judge says it tells the same story (a different
+// incident with the same people, or a follow-up with news, is not a repeat).
+// At most MaxAsked look-alikes are asked about.
+func (s *Service) sameStory(ctx context.Context, p entityPost, known []entityPost) (*string, error) {
+	if len(p.participants) == 0 || p.location == "" {
+		return nil, nil
+	}
+	asked := 0
+	for _, k := range known {
+		if k.id == p.id || !k.day.Equal(p.day) || !sharedName(p.participants, k.participants) || !SamePlace(p.location, k.location) {
+			continue
+		}
+		if asked == MaxAsked {
+			break
+		}
+		asked++
+		repost, err := s.Reposts.Repost(ctx, k.content, p.content)
+		if err != nil {
+			return nil, err
+		}
+		if repost {
+			return &k.id, nil
+		}
+	}
+	return nil, nil
 }
 
 // Loop analyzes a batch at once and then every interval, until ctx is done.

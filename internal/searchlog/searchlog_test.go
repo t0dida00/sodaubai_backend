@@ -17,6 +17,7 @@ func TestNormalizeQuery(t *testing.T) {
 		{"Quán", "quán", true},
 		{"Quén", "quén", true}, // NFD input is stored as NFC
 		{"a", "a", false},
+		{"<script>alert(1)</script>", "", false}, // code is never logged
 		{"   ", "", false},
 	} {
 		got, ok := NormalizeQuery(tc.in)

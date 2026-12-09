@@ -26,7 +26,7 @@ LIMIT sqlc.arg(max_items);
 -- name: DailyActivity :many
 -- One row per day (Vietnam time) for the days up to and including the day of `until`:
 -- posts that entered the queue (first crawled that day), posts published that day,
--- and anonymous searches made that day.
+-- anonymous searches made that day, and views of the public post pages that day.
 WITH days AS (
     SELECT d::date AS day
     FROM generate_series(
@@ -40,6 +40,7 @@ SELECT days.day::date AS day,
        (SELECT count(*) FROM posts p
         WHERE (p.published_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = days.day)::integer AS published,
        (SELECT count(*) FROM search_queries s
-        WHERE (s.searched_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = days.day)::integer AS searches
+        WHERE (s.searched_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = days.day)::integer AS searches,
+       (SELECT coalesce(sum(v.views), 0) FROM post_views v WHERE v.day = days.day)::integer AS views
 FROM days
 ORDER BY days.day;

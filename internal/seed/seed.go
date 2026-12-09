@@ -160,7 +160,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, d Data, opts Options) error {
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		if opts.Reset {
 			if _, err := tx.Exec(ctx, `TRUNCATE tracked_groups, posts, media, verified_links,
-				bot_accounts, worker_heartbeats, automation_runs, search_queries, keyword_clicks RESTART IDENTITY CASCADE`); err != nil {
+				bot_accounts, worker_heartbeats, automation_runs, search_queries, keyword_clicks, post_views RESTART IDENTITY CASCADE`); err != nil {
 				return fmt.Errorf("reset: %w", err)
 			}
 		}

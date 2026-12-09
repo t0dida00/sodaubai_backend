@@ -60,8 +60,18 @@ ORDER BY g.active DESC, g.name;
 -- a category: posts (create, update, state, links), takedowns (a takedown
 -- request handled), settings (settings, channels, accounts, news sites); NULL
 -- for all. target names the channel, account or news site an action was on;
--- post_title and post_state are '' when the post was deleted.
+-- post_title and post_state are '' when the post was deleted. kind is what the
+-- action did, the "status" a log is filtered by: created, edited, or the state
+-- a post was moved to (published, rejected, removed, draft); the status a
+-- takedown request was given (done, dismissed, open); settings, channel, bot,
+-- news_source. NULL kind: all.
 SELECT a.id, a.created_at, a.action, a.details, a.post_id,
+       (CASE WHEN a.action = 'create' THEN 'created'
+             WHEN a.action IN ('update', 'links') THEN 'edited'
+             WHEN a.action = 'state' THEN coalesce(a.details ->> 'to', '')
+             WHEN a.action = 'takedown' THEN coalesce(a.details ->> 'status', '')
+             WHEN a.action = 'settings' THEN 'settings'
+             ELSE split_part(a.action, '.', 1) END)::text AS kind,
        (CASE WHEN a.action IN ('create', 'update', 'state', 'links') THEN 'posts'
              WHEN a.action = 'takedown' THEN 'takedowns'
              ELSE 'settings' END)::text AS category,
@@ -79,6 +89,12 @@ WHERE (sqlc.narg(category)::text IS NULL
        OR (CASE WHEN a.action IN ('create', 'update', 'state', 'links') THEN 'posts'
             WHEN a.action = 'takedown' THEN 'takedowns'
             ELSE 'settings' END) = sqlc.narg(category))
+  AND (sqlc.narg(kind)::text IS NULL OR (CASE WHEN a.action = 'create' THEN 'created'
+             WHEN a.action IN ('update', 'links') THEN 'edited'
+             WHEN a.action = 'state' THEN coalesce(a.details ->> 'to', '')
+             WHEN a.action = 'takedown' THEN coalesce(a.details ->> 'status', '')
+             WHEN a.action = 'settings' THEN 'settings'
+             ELSE split_part(a.action, '.', 1) END) = sqlc.narg(kind))
   -- Date range (from_at inclusive, before_at exclusive; NULL: open)
   AND (sqlc.narg(from_at)::timestamptz IS NULL OR a.created_at >= sqlc.narg(from_at))
   AND (sqlc.narg(before_at)::timestamptz IS NULL OR a.created_at < sqlc.narg(before_at))
@@ -94,13 +110,19 @@ FROM audit_log
 GROUP BY 1;
 
 -- name: CountActivity :one
--- Actions in a category (NULL: all) within a date range (NULL bounds: open),
--- with the same rules as ListActivity.
+-- Actions in a category and of a kind (NULL: all) within a date range (NULL
+-- bounds: open), with the same rules as ListActivity.
 SELECT count(*)::integer
 FROM audit_log a
 WHERE (sqlc.narg(category)::text IS NULL
        OR (CASE WHEN a.action IN ('create', 'update', 'state', 'links') THEN 'posts'
             WHEN a.action = 'takedown' THEN 'takedowns'
             ELSE 'settings' END) = sqlc.narg(category))
+  AND (sqlc.narg(kind)::text IS NULL OR (CASE WHEN a.action = 'create' THEN 'created'
+             WHEN a.action IN ('update', 'links') THEN 'edited'
+             WHEN a.action = 'state' THEN coalesce(a.details ->> 'to', '')
+             WHEN a.action = 'takedown' THEN coalesce(a.details ->> 'status', '')
+             WHEN a.action = 'settings' THEN 'settings'
+             ELSE split_part(a.action, '.', 1) END) = sqlc.narg(kind))
   AND (sqlc.narg(from_at)::timestamptz IS NULL OR a.created_at >= sqlc.narg(from_at))
   AND (sqlc.narg(before_at)::timestamptz IS NULL OR a.created_at < sqlc.narg(before_at));

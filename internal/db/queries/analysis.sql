@@ -37,7 +37,7 @@ WHERE id = sqlc.arg(id);
 -- name: ListAnalysisPending :many
 -- Unique drafts the field agents have not looked at.
 SELECT p.id, p.summary, p.content, p.location, p.categories, p.tags, p.subject_name, p.subject_kind,
-       g.name AS group_name
+       p.posted_at, g.name AS group_name
 FROM posts p
 JOIN tracked_groups g ON g.id = p.group_id
 WHERE p.state = 'draft' AND p.dedup_checked_at IS NOT NULL AND p.duplicate_of IS NULL AND p.analyzed_at IS NULL
@@ -49,3 +49,22 @@ UPDATE posts
 SET location = sqlc.arg(location), categories = sqlc.arg(categories), tags = sqlc.arg(tags),
     participants = sqlc.arg(participants), search_folded = sqlc.arg(search_folded), analyzed_at = now()
 WHERE id = sqlc.arg(id);
+
+-- name: ListEntityPool :many
+-- Posts a newly analyzed post may repeat by who and where: analyzed, not
+-- duplicates themselves, with participants and a location, written since a
+-- time (the same day is checked in Go).
+SELECT id, content, participants, location, posted_at
+FROM posts
+WHERE duplicate_of IS NULL AND analyzed_at IS NOT NULL
+  AND cardinality(participants) > 0 AND location <> ''
+  AND posted_at >= sqlc.arg(since)
+ORDER BY posted_at, seq;
+
+-- name: MarkEntityDuplicate :execrows
+-- A draft found, once analyzed, to repeat another post (same people, same
+-- place, same story) is removed like any duplicate: rejected at once by the
+-- system. Only a draft still untouched by the duplicate check is changed.
+UPDATE posts
+SET duplicate_of = sqlc.arg(duplicate_of), state = 'rejected', reviewed_at = now(), updated_at = now()
+WHERE id = sqlc.arg(id) AND state = 'draft' AND duplicate_of IS NULL;

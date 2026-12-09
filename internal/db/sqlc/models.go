@@ -230,6 +230,24 @@ type PostKeyword struct {
 	UpdatedAt    time.Time
 }
 
+type PostRequest struct {
+	ID        int64
+	Url       string
+	Note      string
+	Name      string
+	Email     string
+	Status    string
+	CreatedAt time.Time
+	HandledBy *int64
+	HandledAt *time.Time
+}
+
+type PostView struct {
+	PostID string
+	Day    pgtype.Date
+	Views  int32
+}
+
 type SearchQuery struct {
 	ID         int64
 	Query      string

@@ -17,20 +17,32 @@ WHERE ($1::text IS NULL
        OR (CASE WHEN a.action IN ('create', 'update', 'state', 'links') THEN 'posts'
             WHEN a.action = 'takedown' THEN 'takedowns'
             ELSE 'settings' END) = $1)
-  AND ($2::timestamptz IS NULL OR a.created_at >= $2)
-  AND ($3::timestamptz IS NULL OR a.created_at < $3)
+  AND ($2::text IS NULL OR (CASE WHEN a.action = 'create' THEN 'created'
+             WHEN a.action IN ('update', 'links') THEN 'edited'
+             WHEN a.action = 'state' THEN coalesce(a.details ->> 'to', '')
+             WHEN a.action = 'takedown' THEN coalesce(a.details ->> 'status', '')
+             WHEN a.action = 'settings' THEN 'settings'
+             ELSE split_part(a.action, '.', 1) END) = $2)
+  AND ($3::timestamptz IS NULL OR a.created_at >= $3)
+  AND ($4::timestamptz IS NULL OR a.created_at < $4)
 `
 
 type CountActivityParams struct {
 	Category *string
+	Kind     *string
 	FromAt   *time.Time
 	BeforeAt *time.Time
 }
 
-// Actions in a category (NULL: all) within a date range (NULL bounds: open),
-// with the same rules as ListActivity.
+// Actions in a category and of a kind (NULL: all) within a date range (NULL
+// bounds: open), with the same rules as ListActivity.
 func (q *Queries) CountActivity(ctx context.Context, arg CountActivityParams) (int32, error) {
-	row := q.db.QueryRow(ctx, countActivity, arg.Category, arg.FromAt, arg.BeforeAt)
+	row := q.db.QueryRow(ctx, countActivity,
+		arg.Category,
+		arg.Kind,
+		arg.FromAt,
+		arg.BeforeAt,
+	)
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -105,6 +117,12 @@ func (q *Queries) CountCrawlLogs(ctx context.Context, arg CountCrawlLogsParams) 
 
 const listActivity = `-- name: ListActivity :many
 SELECT a.id, a.created_at, a.action, a.details, a.post_id,
+       (CASE WHEN a.action = 'create' THEN 'created'
+             WHEN a.action IN ('update', 'links') THEN 'edited'
+             WHEN a.action = 'state' THEN coalesce(a.details ->> 'to', '')
+             WHEN a.action = 'takedown' THEN coalesce(a.details ->> 'status', '')
+             WHEN a.action = 'settings' THEN 'settings'
+             ELSE split_part(a.action, '.', 1) END)::text AS kind,
        (CASE WHEN a.action IN ('create', 'update', 'state', 'links') THEN 'posts'
              WHEN a.action = 'takedown' THEN 'takedowns'
              ELSE 'settings' END)::text AS category,
@@ -122,15 +140,22 @@ WHERE ($1::text IS NULL
        OR (CASE WHEN a.action IN ('create', 'update', 'state', 'links') THEN 'posts'
             WHEN a.action = 'takedown' THEN 'takedowns'
             ELSE 'settings' END) = $1)
+  AND ($2::text IS NULL OR (CASE WHEN a.action = 'create' THEN 'created'
+             WHEN a.action IN ('update', 'links') THEN 'edited'
+             WHEN a.action = 'state' THEN coalesce(a.details ->> 'to', '')
+             WHEN a.action = 'takedown' THEN coalesce(a.details ->> 'status', '')
+             WHEN a.action = 'settings' THEN 'settings'
+             ELSE split_part(a.action, '.', 1) END) = $2)
   -- Date range (from_at inclusive, before_at exclusive; NULL: open)
-  AND ($2::timestamptz IS NULL OR a.created_at >= $2)
-  AND ($3::timestamptz IS NULL OR a.created_at < $3)
+  AND ($3::timestamptz IS NULL OR a.created_at >= $3)
+  AND ($4::timestamptz IS NULL OR a.created_at < $4)
 ORDER BY a.created_at DESC, a.id DESC
-LIMIT $5 OFFSET $4
+LIMIT $6 OFFSET $5
 `
 
 type ListActivityParams struct {
 	Category *string
+	Kind     *string
 	FromAt   *time.Time
 	BeforeAt *time.Time
 	Skip     int32
@@ -143,6 +168,7 @@ type ListActivityRow struct {
 	Action     string
 	Details    []byte
 	PostID     *string
+	Kind       string
 	Category   string
 	EditorName string
 	PostTitle  string
@@ -154,10 +180,15 @@ type ListActivityRow struct {
 // a category: posts (create, update, state, links), takedowns (a takedown
 // request handled), settings (settings, channels, accounts, news sites); NULL
 // for all. target names the channel, account or news site an action was on;
-// post_title and post_state are ” when the post was deleted.
+// post_title and post_state are ” when the post was deleted. kind is what the
+// action did, the "status" a log is filtered by: created, edited, or the state
+// a post was moved to (published, rejected, removed, draft); the status a
+// takedown request was given (done, dismissed, open); settings, channel, bot,
+// news_source. NULL kind: all.
 func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]ListActivityRow, error) {
 	rows, err := q.db.Query(ctx, listActivity,
 		arg.Category,
+		arg.Kind,
 		arg.FromAt,
 		arg.BeforeAt,
 		arg.Skip,
@@ -176,6 +207,7 @@ func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]L
 			&i.Action,
 			&i.Details,
 			&i.PostID,
+			&i.Kind,
 			&i.Category,
 			&i.EditorName,
 			&i.PostTitle,

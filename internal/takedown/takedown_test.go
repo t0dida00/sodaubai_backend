@@ -149,3 +149,21 @@ func TestHandleAndPurge(t *testing.T) {
 		t.Errorf("left = %+v", list.Items)
 	}
 }
+
+func TestCreateRefusesCode(t *testing.T) {
+	_, svc, _, _ := setup(t)
+	ctx := context.Background()
+	for _, change := range []func(*Input){
+		func(in *Input) { in.Name = "<script>alert(1)</script>" },
+		func(in *Input) { in.Contact = `a@example.com" onmouseover="alert(1)` },
+		func(in *Input) { in.Reason = "Bài này sai <img src=x onerror=alert(1)> sự thật" },
+		func(in *Input) { in.Reason = "Xem tại javascript:alert(document.cookie) nhé" },
+	} {
+		in := valid()
+		change(&in)
+		var p *httpx.Problem
+		if _, err := svc.Create(ctx, in); !errors.As(err, &p) || p.Status != 422 || p.Message != httpx.MsgCode {
+			t.Errorf("%+v: %v, want 422 %q", in, err, httpx.MsgCode)
+		}
+	}
+}

@@ -16,8 +16,8 @@ import (
 	"dramadar-backend/internal/bot"
 	"dramadar-backend/internal/db/sqlc"
 	"dramadar-backend/internal/httpx"
+	"dramadar-backend/internal/postview"
 	"dramadar-backend/internal/review"
-	"dramadar-backend/internal/searchlog"
 	"dramadar-backend/internal/setting"
 )
 
@@ -47,10 +47,12 @@ type Overview struct {
 	ReviewQueue       []review.Summary `json:"reviewQueue"`
 	// ExpiringDrafts counts, by label, the crawled drafts the system will
 	// reject within review.ExpiringWithin unless an editor acts on them.
-	ExpiringDrafts map[string]int    `json:"expiringDrafts"`
-	HotTopics      []Count           `json:"hotTopics"`
-	HotTags        []Count           `json:"hotTags"`
-	HotSearches    []searchlog.Count `json:"hotSearches"`
+	ExpiringDrafts map[string]int `json:"expiringDrafts"`
+	HotTopics      []Count        `json:"hotTopics"`
+	HotTags        []Count        `json:"hotTags"`
+	// HotKeywords are the subjects (first name only) of the posts viewed the
+	// most in the period (post page views; it used to be the searches typed).
+	HotKeywords []postview.Keyword `json:"hotKeywords"`
 	// Trend has one entry per day (Vietnam time), oldest first, today last.
 	Trend []Day `json:"trend"`
 }
@@ -63,6 +65,8 @@ type Day struct {
 	NewPosts  int `json:"newPosts"`
 	Published int `json:"published"`
 	Searches  int `json:"searches"`
+	// Views of the public post pages that day.
+	Views int `json:"views"`
 }
 
 // ChannelCounts are the tracked groups, active and all.
@@ -89,7 +93,7 @@ type Deps struct {
 	Review     *review.Service
 	Bots       *bot.Service
 	Automation *automation.Service
-	Searches   *searchlog.Service
+	Views      *postview.Service
 	Settings   *setting.Service
 	Now        func() time.Time
 }
@@ -177,7 +181,7 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 		o.HotTags[i] = Count{Value: t.Tag, Count: int(t.Count)}
 	}
 
-	if o.HotSearches, err = s.d.Searches.Top(ctx, since, hotSize); err != nil {
+	if o.HotKeywords, err = s.d.Views.Top(ctx, since, hotSize); err != nil {
 		return o, err
 	}
 
@@ -192,6 +196,7 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 			NewPosts:  int(d.NewPosts),
 			Published: int(d.Published),
 			Searches:  int(d.Searches),
+			Views:     int(d.Views),
 		}
 	}
 	return o, nil

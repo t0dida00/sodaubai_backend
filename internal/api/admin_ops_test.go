@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,6 +38,26 @@ func TestAdminDashboard(t *testing.T) {
 		}
 	}
 
+	// Three views of a published post (from this machine: every view counts), and one of a draft, which is not counted
+	var list struct {
+		Items []struct {
+			ID       string `json:"id"`
+			Location string `json:"location"`
+			Subject  *struct {
+				Name string `json:"name"`
+			} `json:"subject"`
+		} `json:"items"`
+	}
+	if status := call(t, http.MethodGet, base+"/posts?range=all", "", nil, &list); status != http.StatusOK || len(list.Items) == 0 {
+		t.Fatalf("posts = %d, %d items", status, len(list.Items))
+	}
+	viewed := list.Items[0]
+	for _, id := range []string{viewed.ID, viewed.ID, viewed.ID, "d1"} {
+		if status := call(t, http.MethodPost, base+"/posts/"+id+"/view", "", nil, nil); status != http.StatusNoContent {
+			t.Fatalf("view %s = %d", id, status)
+		}
+	}
+
 	var o dashboard.Overview
 	if status := call(t, http.MethodGet, base+"/admin/dashboard", token, nil, &o); status != http.StatusOK {
 		t.Fatalf("dashboard = %d", status)
@@ -56,8 +77,20 @@ func TestAdminDashboard(t *testing.T) {
 	if o.Workers != (dashboard.WorkerCounts{Online: 0, Total: 2}) {
 		t.Errorf("workers = %+v (seeded heartbeats are 95 minutes old)", o.Workers)
 	}
-	if len(o.HotSearches) == 0 || o.HotSearches[0].Query != "lừa đảo" || o.HotSearches[0].Count != 42 {
-		t.Errorf("hot searches = %+v", o.HotSearches)
+	// Hot keywords: the subject of the viewed post (its first name), with its 3 views; places are not keywords
+	keywords := map[string]int{}
+	for _, k := range o.HotKeywords {
+		keywords[k.Keyword] = k.Views
+	}
+	if viewed.Subject == nil {
+		if len(o.HotKeywords) != 0 {
+			t.Errorf("hot keywords = %+v, want none: the viewed post has no subject", o.HotKeywords)
+		}
+	} else if first := strings.TrimSpace(strings.Split(viewed.Subject.Name, ",")[0]); keywords[first] != 3 {
+		t.Errorf("hot keywords = %+v, want %q with 3 views", o.HotKeywords, first)
+	}
+	if viewed.Location != "" && keywords[viewed.Location] != 0 {
+		t.Errorf("hot keywords = %+v: a place was counted", o.HotKeywords)
 	}
 	if len(o.HotTopics) == 0 || len(o.HotTags) == 0 {
 		t.Errorf("hot topics %v / tags %v are empty", o.HotTopics, o.HotTags)

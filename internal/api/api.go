@@ -25,6 +25,8 @@ import (
 	"dramadar-backend/internal/newssource"
 	"dramadar-backend/internal/notify"
 	"dramadar-backend/internal/post"
+	"dramadar-backend/internal/postrequest"
+	"dramadar-backend/internal/postview"
 	"dramadar-backend/internal/review"
 	"dramadar-backend/internal/searchlog"
 	"dramadar-backend/internal/setting"
@@ -60,8 +62,12 @@ type Deps struct {
 	Notify *notify.Service
 	// Takedowns are the requests to take a post down.
 	Takedowns *takedown.Service
+	// Requests are the posts the public suggests.
+	Requests *postrequest.Service
 	// Keywords counts the clicks on the keywords suggested on the home page.
 	Keywords *keyword.Service
+	// Views counts the views of the public post pages (the dashboard's hot keywords).
+	Views *postview.Service
 	// Monitor reads the crawl log and the activity log.
 	Monitor *monitor.Service
 	// Security is who may call the API and how often; the zero value lets
@@ -98,11 +104,13 @@ func NewDeps(pool *pgxpool.Pool, logger *slog.Logger, now func() time.Time) Deps
 		Settings:   settings,
 		// Without notifications until cmd/api sets them up (Deps.UseNotify)
 		Takedowns: takedown.NewService(pool, nil),
+		Requests:  postrequest.NewService(pool, nil),
 		Keywords:  keyword.NewService(pool, time.Now),
+		Views:     postview.NewService(pool, time.Now),
 		Monitor:   monitor.NewService(pool, now),
 	}
 	d.Dashboard = dashboard.NewService(dashboard.Deps{
-		Pool: pool, Review: d.Review, Bots: d.Bots, Automation: d.Automation, Searches: d.Searches,
+		Pool: pool, Review: d.Review, Bots: d.Bots, Automation: d.Automation, Views: d.Views,
 		Settings: settings, Now: now,
 	})
 	return d
@@ -112,6 +120,7 @@ func NewDeps(pool *pgxpool.Pool, logger *slog.Logger, now func() time.Time) Deps
 func (d *Deps) UseNotify(pool *pgxpool.Pool, n *notify.Service) {
 	d.Notify = n
 	d.Takedowns = takedown.NewService(pool, n)
+	d.Requests = postrequest.NewService(pool, n)
 }
 
 // NewHandler builds the root handler of the API.
@@ -125,6 +134,7 @@ func NewHandler(d Deps) http.Handler {
 	group.Register(r, d.Groups, d.Logger)
 	searchlog.Register(r, d.Searches, d.Logger)
 	keyword.Register(r, d.Keywords, d.Logger)
+	postview.Register(r, d.Views, d.Logger)
 
 	auth.Register(r, d.Auth, d.Logger)
 	review.Register(r, d.Review, d.Auth, d.Logger)
@@ -137,6 +147,7 @@ func NewHandler(d Deps) http.Handler {
 	setting.Register(r, d.Settings, d.Auth, d.Logger)
 	dashboard.Register(r, d.Dashboard, d.Auth, d.Logger)
 	takedown.Register(r, d.Takedowns, d.Auth, d.Logger)
+	postrequest.Register(r, d.Requests, d.Auth, d.Logger)
 	monitor.Register(r, d.Monitor, d.Auth, d.Logger)
 	notify.Register(r, d.Notify, d.Auth, d.Logger)
 
@@ -149,7 +160,8 @@ func NewHandler(d Deps) http.Handler {
 	)
 }
 
-// TakedownPerMinute is the most takedown requests a client may send a minute.
+// TakedownPerMinute is the most takedown requests, and the most post
+// suggestions, a client may send a minute.
 const TakedownPerMinute = 3
 
 // limits chooses the rate limit of a request. Editors' own requests (behind a
@@ -167,7 +179,7 @@ func limits(s Security, r *httpx.Router) func(*http.Request) *httpx.RateLimiter 
 			return login
 		case req.Method == http.MethodPost && (path == r.Path("/search-log") || path == r.Path("/keyword-clicks")):
 			return search
-		case req.Method == http.MethodPost && path == r.Path("/takedown-requests"):
+		case req.Method == http.MethodPost && (path == r.Path("/takedown-requests") || path == r.Path("/post-requests")):
 			return takedowns
 		case path == healthPath || strings.HasPrefix(path, admin):
 			return nil

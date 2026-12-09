@@ -54,19 +54,20 @@ internal/
 ├─ searchlog/    # anonymous search keywords: POST /search-log, top keywords, retention purge
 ├─ keyword/      # post_keywords (subjects and places of published posts, home keywords) + keyword_clicks: POST /keyword-clicks
 ├─ takedown/     # takedown requests: POST /takedown-requests (public form), admin list and decisions, 90-day purge
+├─ postrequest/  # posts suggested by the public ("Đề xuất vụ việc"): POST /post-requests (link, optional note/name/email), admin list (paged) and bulk decisions; anti-spam: 10/visitor/day, 500 open at most, a waiting link kept once, a hidden `website` trap field, one Telegram notice an hour; dismissed after 24h, purged 48h after handling
 ├─ mediastore/   # our own copies of crawled images/videos; GET /media/{key}
 ├─ health/
 │
 │  # admin API (Bearer session)
 ├─ auth/         # editors, password login, sessions, login rate limit, Require middleware
-├─ review/       # posts by state with filters, manual drafts, edit, state changes, news links, audit log, purge of rejected posts
+├─ review/       # posts by state with filters, manual drafts, edit, state changes, news links, audit log, purge of rejected and revoked posts
 ├─ dashboard/    # numbers, alerts, charts, review queue
 ├─ channel/      # tracked groups ("kênh nguồn"): list/add/edit/pause, crawl state
 ├─ newssource/   # news sites ("kênh báo chí")
 ├─ bot/          # crawler accounts: label + secret name only
 ├─ automation/   # worker heartbeats + pipeline runs (Recorder)
 ├─ setting/      # runtime settings (key/value jsonb merged with defaults)
-├─ monitor/      # Monitor: crawl log (automation_runs) + activity log (audit_log), read only
+├─ monitor/      # Monitor: crawl log (automation_runs) + activity log (audit_log), read only; filtered by status (outcome / action kind) and date range
 ├─ notify/       # Telegram messages to the editors, each event once (notifications_sent)
 ├─ alerts/       # every 5 min: channels failing 3 crawls in a row, relevant drafts about to expire → notify
 │
@@ -107,10 +108,11 @@ A crawled post is **one row** in `posts` (no separate raw table since `00009_mer
 | `classifier.Loop` | every 15s | `TYPESAFE_API_KEY` | Labels drafts not judged yet |
 | `analysis.Loop` | at start, then every 15 min | `HF_TOKEN` | Duplicates, then topics/location/participants |
 | `review.RejectStaleLoop` | every 10 min | — | Rejects crawled drafts no editor handled within 24 hours |
-| `review.PurgeRejectedLoop` | hourly | — | Deletes posts rejected more than 48 hours ago |
+| `review.PurgeRejectedLoop` | hourly | — | Deletes posts rejected or revoked (removed) more than 48 hours ago |
 | `searchlog.PurgeLoop`, `keyword.PurgeLoop` | every 6h | — | Delete search keywords and keyword clicks past the retention setting |
 | `alerts.Loop` | every 5 min | `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` | Telegram: channels failing 3 crawls in a row, relevant drafts expiring within 4h (at most every 2h) |
-| `takedown.PurgeLoop` | daily | — | Deletes takedown requests 90 days after they were handled |
+| `takedown.PurgeLoop` | hourly | — | Deletes takedown requests 90 days after they were handled (open ones are never closed automatically) |
+| `postrequest.PurgeLoop` | every 10 min | — | Dismisses post suggestions left open for 24 hours (by the system), deletes suggestions 90 days after they were handled |
 
 ### Crawler (`internal/crawler`)
 
@@ -132,7 +134,7 @@ A media item has two addresses: `src` (the source's own, used first by the pages
 ### Classifier and analysis
 
 - **Classifier** (`internal/classifier` + `internal/jev`): asks Jev three yes/no questions about a draft's text: drama? breaking news? does it concern Vietnam (about Vietnamese people, in Vietnam or abroad, or something that happened in Vietnam)? A post is `relevant` when it is drama or news (either ≥ 0.7) **and** concerns Vietnam (≥ 0.7); `irrelevant` when it is clearly neither drama nor news (both ≤ 0.3) or clearly does not concern Vietnam (≤ 0.3); else `unknown`. No probability is stored.
-- **Analysis** (`internal/analysis` + `internal/hf`): duplicates by word-triple overlap (≥ 0.85 the same, 0.2–0.85 **Jev** decides when `TYPESAFE_API_KEY` is set (a duplicate only when its probability is ≥ 0.7; `analysis.JevReposts`), otherwise the Hugging Face model; a post is compared only with the posts written **the same day**, Vietnam time, decided 2026-12-08) → `duplicate_of`, and the duplicate is **removed**: rejected at once by the system and hidden from the admin lists, then deleted like any rejected post 48 hours later (its row stays until then so the crawler does not store the same post again while it is in the feed); then topics (known ids only, at most 3), location and participants (names that occur in the text). A field without information stays empty; a field an editor filled is never overwritten.
+- **Analysis** (`internal/analysis` + `internal/hf`): duplicates by word-triple overlap (≥ 0.85 the same, 0.2–0.85 **Jev** decides when `TYPESAFE_API_KEY` is set (a duplicate only when its probability is ≥ 0.7; `analysis.JevReposts`), otherwise the Hugging Face model; a post is compared only with the posts written **the same day**, Vietnam time, decided 2026-12-08; and, once analyzed, **by who and where** (decided 2026-12-09): a post of the same day that names someone it names, initials included ("LTN" = "Lưu Thị Nhi", `analysis.SameName`), in the same place ("Sài Gòn" = "TP.HCM", `analysis.SamePlace`), is a look-alike the repost judge confirms or not) → `duplicate_of`, and the duplicate is **removed**: rejected at once by the system and hidden from the admin lists, then deleted like any rejected post 48 hours later (its row stays until then so the crawler does not store the same post again while it is in the feed); then topics (known ids only, at most 3), location and participants (names that occur in the text). A field without information stays empty; a field an editor filled is never overwritten.
 - Both send **only the post's text** to the outside service, and only label or fill fields: nothing is published or rejected by them.
 - Not built: a Title agent (the title is the post's first line), AI summaries (`ai_summary` exists but stays empty), the press-link checker, crawlers for other platforms, S3/R2 storage.
 
@@ -145,10 +147,12 @@ A media item has two addresses: `src` (the source's own, used first by the pages
 - **Participants** are for editors only: never in the public API.
 - **Notifications** (`internal/notify`): set up in the admin's settings (`telegramEnabled`, `telegramChatId`, `siteUrl`; the bot token in its own row `telegramBotToken`, written by `PUT /admin/settings/telegram-token`, never returned, only `telegramTokenSet`); the `TELEGRAM_*` / `ADMIN_BASE_URL` env variables stand in for what is not saved. Read at every send, so changes apply without a restart; `POST /admin/settings/telegram-test` sends a test. Never log the token. Messages carry counts, channel/bot names and admin links (`ADMIN_BASE_URL`), **never a post's text or the names of people in it or of a requester**. Events: a bot stopped (sent by the crawler in `cmd/api`; the separate `cmd/crawler` sends none), a channel failing 3 times in a row, relevant drafts expiring, a new takedown request. Each event once (`notifications_sent`).
 - **Taking a post down needs a reason** (`review.RemovalReasons`: request, false, privacy, legal, duplicate, other — "other" needs a note): `posts.removal_reason` / `removal_note`, cleared when the post leaves `removed`, recorded in the audit details.
-- **Takedown requests** come only from the public form (no manual entry) and store only what the person typed (name, contact, relation, reason), no IP or cookie; deleted 90 days after being handled. Taking the post down is the ordinary state change.
+- **Takedown requests** come only from the public form (no manual entry) and store only what the person typed (name, contact, relation, reason), no IP or cookie; deleted 90 days after being handled; an open one is never closed automatically (decided 2026-12-09). Taking the post down is the ordinary state change.
 - **Keyword clicks** are keyword + day counts only (`keyword_clicks`), only for keywords in `post_keywords`.
 - **Stale drafts** (decided 2026-12-08): a crawled draft (`origin = 'ai'`) that no editor touched for 24 hours (`review.DraftPatience`: no edit, news link or state change since the crawl or the last action) is rejected by the system: `reviewed_by` NULL and an `audit_log` row without an editor (`details.auto`). Manual drafts are never rejected this way.
-- **Removed and rejected content**: a taken-down post leaves the public API and its stored media stops being served; a rejected post is deleted with its media and links after 48 hours (`review.RejectedRetention`).
+- **Removed and rejected content**: a taken-down post leaves the public API and its stored media stops being served; a rejected or revoked post is deleted with its media and links 48 hours after the rejection or revocation (`review.RejectedRetention`; revoked posts added 2026-12-09).
+- **Post views** (`internal/postview`, decided 2026-12-09): `POST /posts/{id}/view` counts one view of a published post per day in `post_views` (post and day only: no IP, cookie or user id; a visitor's repeat within 30 minutes is skipped in memory). The dashboard's **hot keywords** are the posts' subjects ranked by views, the first name only when a subject names several ("Lê Thị Nhi, Spa K" → "Lê Thị Nhi"); places are not keywords. Purged with the search log's retention.
+- **No code in public input** (decided 2026-12-09): the public forms' free text (takedown name/contact/reason, post request url/note/name) is refused with `httpx.MsgCode` when `httpx.HasCode` finds HTML/script markup, a `javascript:`/`data:text/html` address, an inline event handler, a CSS expression, or control / bidirectional-override characters; code typed in the search box is searched for but never logged. Pages still escape everything (React; JSON-LD escapes `<`): this keeps such text out of the database. Add the check to any new public text field.
 - **Search log**: keyword and time only. No IP, cookie or user id. A visitor's keyword counts once a minute (`searchlog.RepeatWindow`): the address is kept in memory for that minute only.
 - **Abuse protection** (`internal/httpx`: `Gate`, `RateLimit`, `SecureHeaders`; `api.Security`): the API listens on `127.0.0.1` by default (`HOST`); with `INTERNAL_TOKEN` every call but `/health` needs `X-Internal-Token`, and only then is `X-Client-IP` believed (a call naming no visitor is the frontend's own: cached reads, build-time prerendering; not limited). Rate limits per client: public reads, `POST /search-log`, `POST /admin/login` (`RATE_LIMIT_*`); editors' own requests are not limited. Without a token a loopback caller is the frontend speaking for everyone and is not limited per request. Failed logins are throttled per client+email and per email (`auth/limiter.go`), counted before the password check. A password change ends the editor's sessions. Visitor addresses are only used in memory for the limits: never stored or logged.
 - **Crawler targets**: the logged-in browser only opens a Facebook group (`/groups/…`), or the timeline of a page or a person (`/<user name>`, `/profile.php?id=<number>`, `/people/<name>/<number>`, `/p/<name-number>`; added at the owner's request on 2026-12-09), never another screen of the site (`crawler.IsSourceURL` / `sourceKind`, with `reservedPaths`); a channel with any other address fails with its own message, and only media addresses on `mediastore.SourceHosts` are stored (`mediastore.IsSourceURL`).

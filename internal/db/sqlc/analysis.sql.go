@@ -12,7 +12,7 @@ import (
 
 const listAnalysisPending = `-- name: ListAnalysisPending :many
 SELECT p.id, p.summary, p.content, p.location, p.categories, p.tags, p.subject_name, p.subject_kind,
-       g.name AS group_name
+       p.posted_at, g.name AS group_name
 FROM posts p
 JOIN tracked_groups g ON g.id = p.group_id
 WHERE p.state = 'draft' AND p.dedup_checked_at IS NOT NULL AND p.duplicate_of IS NULL AND p.analyzed_at IS NULL
@@ -29,6 +29,7 @@ type ListAnalysisPendingRow struct {
 	Tags        []string
 	SubjectName *string
 	SubjectKind *string
+	PostedAt    time.Time
 	GroupName   string
 }
 
@@ -51,6 +52,7 @@ func (q *Queries) ListAnalysisPending(ctx context.Context, maxItems int32) ([]Li
 			&i.Tags,
 			&i.SubjectName,
 			&i.SubjectKind,
+			&i.PostedAt,
 			&i.GroupName,
 		); err != nil {
 			return nil, err
@@ -152,6 +154,52 @@ func (q *Queries) ListDedupPool(ctx context.Context, since time.Time) ([]ListDed
 	return items, nil
 }
 
+const listEntityPool = `-- name: ListEntityPool :many
+SELECT id, content, participants, location, posted_at
+FROM posts
+WHERE duplicate_of IS NULL AND analyzed_at IS NOT NULL
+  AND cardinality(participants) > 0 AND location <> ''
+  AND posted_at >= $1
+ORDER BY posted_at, seq
+`
+
+type ListEntityPoolRow struct {
+	ID           string
+	Content      string
+	Participants []string
+	Location     string
+	PostedAt     time.Time
+}
+
+// Posts a newly analyzed post may repeat by who and where: analyzed, not
+// duplicates themselves, with participants and a location, written since a
+// time (the same day is checked in Go).
+func (q *Queries) ListEntityPool(ctx context.Context, since time.Time) ([]ListEntityPoolRow, error) {
+	rows, err := q.db.Query(ctx, listEntityPool, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListEntityPoolRow{}
+	for rows.Next() {
+		var i ListEntityPoolRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Content,
+			&i.Participants,
+			&i.Location,
+			&i.PostedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markDedupChecked = `-- name: MarkDedupChecked :exec
 UPDATE posts
 SET dedup_checked_at = now(),
@@ -174,6 +222,28 @@ type MarkDedupCheckedParams struct {
 func (q *Queries) MarkDedupChecked(ctx context.Context, arg MarkDedupCheckedParams) error {
 	_, err := q.db.Exec(ctx, markDedupChecked, arg.DuplicateOf, arg.ID)
 	return err
+}
+
+const markEntityDuplicate = `-- name: MarkEntityDuplicate :execrows
+UPDATE posts
+SET duplicate_of = $1, state = 'rejected', reviewed_at = now(), updated_at = now()
+WHERE id = $2 AND state = 'draft' AND duplicate_of IS NULL
+`
+
+type MarkEntityDuplicateParams struct {
+	DuplicateOf *string
+	ID          string
+}
+
+// A draft found, once analyzed, to repeat another post (same people, same
+// place, same story) is removed like any duplicate: rejected at once by the
+// system. Only a draft still untouched by the duplicate check is changed.
+func (q *Queries) MarkEntityDuplicate(ctx context.Context, arg MarkEntityDuplicateParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markEntityDuplicate, arg.DuplicateOf, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setPostAnalysis = `-- name: SetPostAnalysis :exec

@@ -55,7 +55,8 @@ SELECT days.day::date AS day,
        (SELECT count(*) FROM posts p
         WHERE (p.published_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = days.day)::integer AS published,
        (SELECT count(*) FROM search_queries s
-        WHERE (s.searched_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = days.day)::integer AS searches
+        WHERE (s.searched_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = days.day)::integer AS searches,
+       (SELECT coalesce(sum(v.views), 0) FROM post_views v WHERE v.day = days.day)::integer AS views
 FROM days
 ORDER BY days.day
 `
@@ -70,11 +71,12 @@ type DailyActivityRow struct {
 	NewPosts  int32
 	Published int32
 	Searches  int32
+	Views     int32
 }
 
 // One row per day (Vietnam time) for the days up to and including the day of `until`:
 // posts that entered the queue (first crawled that day), posts published that day,
-// and anonymous searches made that day.
+// anonymous searches made that day, and views of the public post pages that day.
 func (q *Queries) DailyActivity(ctx context.Context, arg DailyActivityParams) ([]DailyActivityRow, error) {
 	rows, err := q.db.Query(ctx, dailyActivity, arg.Until, arg.Days)
 	if err != nil {
@@ -89,6 +91,7 @@ func (q *Queries) DailyActivity(ctx context.Context, arg DailyActivityParams) ([
 			&i.NewPosts,
 			&i.Published,
 			&i.Searches,
+			&i.Views,
 		); err != nil {
 			return nil, err
 		}

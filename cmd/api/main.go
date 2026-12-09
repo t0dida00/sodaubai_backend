@@ -25,6 +25,8 @@ import (
 	"dramadar-backend/internal/mediastore"
 	"dramadar-backend/internal/notify"
 	"dramadar-backend/internal/post"
+	"dramadar-backend/internal/postrequest"
+	"dramadar-backend/internal/postview"
 	"dramadar-backend/internal/review"
 	"dramadar-backend/internal/searchlog"
 	"dramadar-backend/internal/server"
@@ -101,7 +103,9 @@ func run(logger *slog.Logger) error {
 	}
 
 	// Delete takedown requests 90 days after they were handled
-	go takedown.PurgeLoop(ctx, deps.Takedowns, 24*time.Hour, logger)
+	go takedown.PurgeLoop(ctx, deps.Takedowns, time.Hour, logger)
+	// Dismiss post suggestions left open for 24 hours; delete them 90 days after they were handled
+	go postrequest.PurgeLoop(ctx, deps.Requests, 10*time.Minute, logger)
 
 	// Keep our own copy of crawled images and videos: the pages fall back to it when the source's address stops working
 	post.MediaBaseURL = cfg.MediaPublicURL
@@ -122,6 +126,12 @@ func run(logger *slog.Logger) error {
 	}, 6*time.Hour, logger)
 	// Clicks on suggested keywords follow the same retention
 	go keyword.PurgeLoop(ctx, deps.Keywords, func(ctx context.Context) (time.Duration, error) {
+		s, err := deps.Settings.Get(ctx)
+		return time.Duration(s.SearchLogRetentionDays) * 24 * time.Hour, err
+	}, 6*time.Hour, logger)
+
+	// Views of the post pages too
+	go postview.PurgeLoop(ctx, deps.Views, func(ctx context.Context) (time.Duration, error) {
 		s, err := deps.Settings.Get(ctx)
 		return time.Duration(s.SearchLogRetentionDays) * 24 * time.Hour, err
 	}, 6*time.Hour, logger)

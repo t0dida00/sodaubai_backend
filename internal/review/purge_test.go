@@ -39,17 +39,19 @@ func TestPurgeRejected(t *testing.T) {
 	post("rejected-old-unreviewed", "rejected", nil, ago(72))
 	post("draft-old", "draft", nil, ago(500))
 	post("published-old", "published", &old, ago(49))
+	// Revoked posts go after the same 48 hours
 	post("removed-old", "removed", &old, ago(49))
+	post("removed-recent", "removed", &recent, ago(47))
 
 	n, err := NewService(pool).PurgeRejected(ctx, now)
-	if err != nil || n != 3 {
-		t.Fatalf("purged %d posts, %v; want 3", n, err)
+	if err != nil || n != 4 {
+		t.Fatalf("purged %d posts, %v; want 4", n, err)
 	}
 	var left string
 	if err := pool.QueryRow(ctx, `SELECT string_agg(id, ',' ORDER BY id) FROM posts`).Scan(&left); err != nil {
 		t.Fatal(err)
 	}
-	if left != "draft-old,published-old,rejected-recent,removed-old" {
+	if left != "draft-old,published-old,rejected-recent,removed-recent" {
 		t.Errorf("posts left = %s", left)
 	}
 	// Media and news links of the deleted posts are gone; the others keep theirs.

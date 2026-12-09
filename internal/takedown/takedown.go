@@ -26,7 +26,8 @@ import (
 	"dramadar-backend/internal/post"
 )
 
-// Retention is how long a handled request is kept before it is deleted.
+// Retention is how long a handled request (done or dismissed) is kept before
+// it is deleted.
 const Retention = 90 * 24 * time.Hour
 
 // Relations a requester can have to the post.
@@ -102,6 +103,8 @@ func (in *Input) normalize() error {
 		return httpx.Invalid("Vui lòng chọn quan hệ của bạn với bài viết")
 	case !textBetween(in.Reason, 10, 2000):
 		return httpx.Invalid("Vui lòng cho biết lý do (từ 10 đến 2000 ký tự)")
+	case httpx.AnyHasCode(in.Name, in.Contact, in.Reason):
+		return httpx.Invalid(httpx.MsgCode)
 	}
 	return nil
 }

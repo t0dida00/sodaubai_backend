@@ -8,12 +8,13 @@ import (
 	"dramadar-backend/internal/db/sqlc"
 )
 
-// RejectedRetention is how long a rejected post is kept before it is deleted.
-// Until then an editor can still look at it in the "Rejected" tab.
+// RejectedRetention is how long a rejected or revoked (removed) post is kept
+// before it is deleted. Until then an editor can still look at it in the
+// "Rejected" or "Revoked" tab, and put it back.
 const RejectedRetention = 48 * time.Hour
 
 // PurgeRejected deletes, with their media and news links, the posts that were
-// rejected more than RejectedRetention before now. It returns how many.
+// rejected or revoked more than RejectedRetention before now. It returns how many.
 func (s *Service) PurgeRejected(ctx context.Context, now time.Time) (int64, error) {
 	before := now.Add(-RejectedRetention)
 	return sqlc.New(s.pool).PurgeRejectedPosts(ctx, &before)
@@ -25,9 +26,9 @@ func PurgeRejectedLoop(ctx context.Context, svc *Service, every time.Duration, l
 		n, err := svc.PurgeRejected(ctx, time.Now())
 		switch {
 		case err != nil && ctx.Err() == nil:
-			logger.ErrorContext(ctx, "purge rejected posts", "err", err)
+			logger.ErrorContext(ctx, "purge rejected and revoked posts", "err", err)
 		case n > 0:
-			logger.InfoContext(ctx, "purged rejected posts", "rows", n)
+			logger.InfoContext(ctx, "purged rejected and revoked posts", "rows", n)
 		}
 	}
 	purge()

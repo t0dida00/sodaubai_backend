@@ -128,11 +128,12 @@ VALUES (sqlc.arg(id), sqlc.arg(group_id), sqlc.arg(external_id), sqlc.arg(url), 
 SELECT name FROM tracked_groups WHERE id = $1;
 
 -- name: PurgeRejectedPosts :execrows
--- Deletes the posts rejected before a time, for good. Their media and news
--- links go with them (ON DELETE CASCADE); their audit entries and runs stay,
--- without the post. The rejection time is reviewed_at (the last state change).
+-- Deletes the posts rejected or revoked (removed) before a time, for good.
+-- Their media and news links go with them (ON DELETE CASCADE); their audit
+-- entries, runs and takedown requests stay, without the post. The time is
+-- reviewed_at (the last state change).
 DELETE FROM posts
-WHERE state = 'rejected' AND coalesce(reviewed_at, updated_at) < sqlc.arg(before);
+WHERE state IN ('rejected', 'removed') AND coalesce(reviewed_at, updated_at) < sqlc.arg(before);
 
 -- name: RejectStaleDrafts :execrows
 -- Crawled drafts nobody handled: crawled before a time, and no editor action

@@ -163,6 +163,30 @@ func TestActivity(t *testing.T) {
 	if _, err := svc.Activity(ctx, "khac", 1); !errors.As(err, &p) {
 		t.Errorf("unknown category: %v", err)
 	}
+
+	// The status filter: what each action did
+	kinds := map[string][]string{}
+	for _, a := range all.Items {
+		kinds[a.Category] = append(kinds[a.Category], a.Kind)
+	}
+	if want := []string{"edited", "rejected", "published"}; !equal(kinds["posts"], want) {
+		t.Errorf("post kinds = %v, want %v", kinds["posts"], want)
+	}
+	if want := []string{"news_source", "bot", "channel", "settings"}; !equal(kinds["settings"], want) {
+		t.Errorf("settings kinds = %v, want %v", kinds["settings"], want)
+	}
+	for _, c := range []struct {
+		category, kind string
+		want           int
+	}{{"posts", "rejected", 1}, {"posts", "edited", 1}, {"posts", "removed", 0}, {"takedowns", "done", 1}, {"settings", "bot", 1}} {
+		log, err := svc.ActivityPage(ctx, c.category, c.kind, 1, PageSize, Range{})
+		if err != nil || log.Total != c.want || len(log.Items) != c.want {
+			t.Errorf("%s/%s: total %d, %d items, %v; want %d", c.category, c.kind, log.Total, len(log.Items), err, c.want)
+		}
+	}
+	if _, err := svc.ActivityPage(ctx, "posts", "bot", 1, PageSize, Range{}); !errors.As(err, &p) {
+		t.Errorf("a status of another log: %v", err)
+	}
 }
 
 func equal(a, b []string) bool {
@@ -224,7 +248,7 @@ func TestDateRange(t *testing.T) {
 		if err != nil || crawls.Total != c.want || len(crawls.Items) != c.want {
 			t.Errorf("crawls %s–%s: total %d, items %d, %v; want %d", c.from, c.to, crawls.Total, len(crawls.Items), err, c.want)
 		}
-		activity, err := svc.ActivityPage(ctx, "settings", 1, 50, rng)
+		activity, err := svc.ActivityPage(ctx, "settings", "", 1, 50, rng)
 		if err != nil || activity.Total != c.want || len(activity.Items) != c.want {
 			t.Errorf("activity %s–%s: total %d, items %d, %v; want %d", c.from, c.to, activity.Total, len(activity.Items), err, c.want)
 		}
