@@ -55,7 +55,7 @@ func Defaults() Settings {
 		AutomationEnabled:           true,
 		CrawlEnabled:                true,
 		HFModel:                     "",
-		DefaultCrawlIntervalMinutes: 60,
+		DefaultCrawlIntervalMinutes: 120,
 		SearchLogRetentionDays:      90,
 		TelegramEnabled:             true,
 	}

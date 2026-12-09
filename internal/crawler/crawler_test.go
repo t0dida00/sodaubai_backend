@@ -37,13 +37,16 @@ func (f *fakeFetcher) Fetch(_ context.Context, profileDir, url string) (Page, er
 	return f.page, f.err
 }
 
-// feedDay is a moment on the day (Vietnam time) the posts of feedJSON were written: 06/12/2026.
-var feedDay = time.Unix(1796571000, 0)
+// feedDay is "now" for the tests: 06/12/2026 19:35 Vietnam time, which keeps
+// both posts of feedJSON (19:26 and 16:40) inside the crawler's Window.
+var feedDay = time.Unix(1796560500, 0)
 
 // newService creates a Service whose "today" is feedDay.
 func newService(pool *pgxpool.Pool, b Browser) *Service {
 	svc := NewService(pool, b, slog.New(slog.NewTextHandler(io.Discard, nil)), "/profiles", "crawler-test")
 	svc.now = func() time.Time { return feedDay }
+	// Tests must not wait out the gap the crawler keeps between two channels.
+	svc.pause = func(context.Context, time.Duration) {}
 	return svc
 }
 
@@ -118,22 +121,15 @@ func TestRunOnceStoresNewPostsAsDrafts(t *testing.T) {
 		t.Error("the channel and the account were not marked as used")
 	}
 
-	// Crawling the same channel again reads only what is new since that crawl: the feed's
-	// posts are hours old, so none is in the window and nothing is stored twice.
+	// Every crawl reads the same window back, so the same two posts are found again;
+	// neither is stored twice.
 	group := "nhom-a"
 	res, err = svc.RunOnce(ctx, &group)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res != (Result{Channels: 1, Found: 0, New: 0}) || count(t, pool, `SELECT count(*) FROM posts`) != 2 {
+	if res != (Result{Channels: 1, Found: 2, New: 0}) || count(t, pool, `SELECT count(*) FROM posts`) != 2 {
 		t.Errorf("second pass = %+v, posts = %d", res, count(t, pool, `SELECT count(*) FROM posts`))
-	}
-	// Even reading the whole feed again stores nothing twice
-	if _, err := pool.Exec(ctx, `UPDATE tracked_groups SET last_crawled_at = NULL WHERE id = 'nhom-a'`); err != nil {
-		t.Fatal(err)
-	}
-	if res, err = svc.RunOnce(ctx, &group); err != nil || res != (Result{Channels: 1, Found: 2, New: 0}) {
-		t.Errorf("whole feed again = %+v, %v", res, err)
 	}
 
 	// A pass without -group skips it now: it is no longer due.
@@ -258,10 +254,10 @@ func TestRequestCrawlFromTheAdmin(t *testing.T) {
 		t.Error("the request did not wake the schedule")
 	}
 
-	// The next pass takes it first, although it is not due, and clears the request. nhom-b was
-	// crawled in setup, so only what is new to it is read: the feed's posts are older than that.
+	// The next pass takes it first, although it is not due, and clears the request. Both
+	// channels read the same window and see the same feed, so the second finds nothing new.
 	res, err := svc.RunOnce(ctx, nil)
-	if err != nil || res != (Result{Channels: 2, Found: 2, New: 2}) {
+	if err != nil || res != (Result{Channels: 2, Found: 4, New: 2}) {
 		t.Fatalf("pass = %+v, %v", res, err)
 	}
 	if fetch.calls[0] != "/profiles/fb/bot-1 https://www.facebook.com/groups/b?sorting_setting=CHRONOLOGICAL" || requested("nhom-b") {
@@ -332,25 +328,24 @@ func TestLoginBotFromTheAdmin(t *testing.T) {
 	svc.busy.Unlock()
 }
 
-func TestANewChannelReadsTheLastDay(t *testing.T) {
+// A channel never crawled before reads the same window as any other: the last
+// three hours, not its whole feed.
+func TestANewChannelReadsTheWindow(t *testing.T) {
 	pool, ctx := setup(t)
-	// "Now" is 20:00 and nhom-a was never crawled, so the window reaches back to 20:00
-	// the day before: a post written at 23:55 the previous day is still in it.
-	day := time.Date(2026, 12, 8, 0, 0, 0, 0, time.FixedZone("ICT", 7*3600))
-	now := day.Add(20 * time.Hour)
-	feed := fmt.Sprintf(`[{"post_id":"1","message":{"text":"Sáng nay"},"creation_time":%d},
-		{"post_id":"2","message":{"text":"23:55 hôm qua"},"creation_time":%d},
-		{"post_id":"3","message":{"text":"Trưa hôm qua"},"creation_time":%d},
+	now := time.Date(2026, 12, 8, 20, 0, 0, 0, time.FixedZone("ICT", 7*3600))
+	feed := fmt.Sprintf(`[{"post_id":"1","message":{"text":"Vừa xong"},"creation_time":%d},
+		{"post_id":"2","message":{"text":"Hơn hai tiếng trước"},"creation_time":%d},
+		{"post_id":"3","message":{"text":"Sáng nay"},"creation_time":%d},
 		{"post_id":"4","message":{"text":"Tuần trước"},"creation_time":%d}]`,
-		day.Add(5*time.Minute).Unix(), day.Add(-5*time.Minute).Unix(),
-		day.Add(-8*time.Hour).Unix(), day.AddDate(0, 0, -7).Unix())
+		now.Add(-10*time.Minute).Unix(), now.Add(-2*time.Hour-30*time.Minute).Unix(),
+		now.Add(-8*time.Hour).Unix(), now.AddDate(0, 0, -7).Unix())
 	svc := newService(pool, &fakeFetcher{page: Page{Payloads: []string{feed}}})
 	svc.now = func() time.Time { return now }
 
 	group := "nhom-a"
 	res, err := svc.RunOnce(ctx, &group)
 	if err != nil || res != (Result{Channels: 1, Found: 2, New: 2}) {
-		t.Fatalf("result = %+v, %v; want the two posts of the last 24 hours", res, err)
+		t.Fatalf("result = %+v, %v; want the two posts of the last three hours", res, err)
 	}
 	var ids string
 	if err := pool.QueryRow(ctx, `SELECT string_agg(id, ',' ORDER BY id) FROM posts`).Scan(&ids); err != nil {
@@ -365,24 +360,26 @@ func TestANewChannelReadsTheLastDay(t *testing.T) {
 	}
 }
 
-func TestACrawledChannelOnlyReadsWhatIsNew(t *testing.T) {
+// A channel crawled recently reads the same window too, so a post written just
+// before the previous crawl is seen again (and not stored twice). The window is
+// wider than the interval on purpose: a missed pass leaves no gap.
+func TestACrawledChannelReadsTheSameWindow(t *testing.T) {
 	pool, ctx := setup(t)
 	now := time.Date(2026, 12, 8, 20, 0, 0, 0, time.FixedZone("ICT", 7*3600))
-	// nhom-a was crawled an hour ago: only what was written since then (less the overlap) is read
 	if _, err := pool.Exec(ctx, `UPDATE tracked_groups SET last_crawled_at = $1 WHERE id = 'nhom-a'`, now.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	feed := fmt.Sprintf(`[{"post_id":"1","message":{"text":"Vừa xong"},"creation_time":%d},
-		{"post_id":"2","message":{"text":"Trong khoảng chồng lấn"},"creation_time":%d},
-		{"post_id":"3","message":{"text":"Trước lần quét trước"},"creation_time":%d}]`,
-		now.Add(-10*time.Minute).Unix(), now.Add(-time.Hour-30*time.Minute).Unix(), now.Add(-3*time.Hour).Unix())
+		{"post_id":"2","message":{"text":"Trước lần quét trước"},"creation_time":%d},
+		{"post_id":"3","message":{"text":"Ngoài khoảng"},"creation_time":%d}]`,
+		now.Add(-10*time.Minute).Unix(), now.Add(-time.Hour-30*time.Minute).Unix(), now.Add(-4*time.Hour).Unix())
 	svc := newService(pool, &fakeFetcher{page: Page{Payloads: []string{feed}}})
 	svc.now = func() time.Time { return now }
 
 	group := "nhom-a"
 	res, err := svc.RunOnce(ctx, &group)
 	if err != nil || res != (Result{Channels: 1, Found: 2, New: 2}) {
-		t.Fatalf("result = %+v, %v; want the two posts since the last crawl", res, err)
+		t.Fatalf("result = %+v, %v; want the two posts of the last three hours", res, err)
 	}
 	var ids string
 	if err := pool.QueryRow(ctx, `SELECT string_agg(id, ',' ORDER BY id) FROM posts`).Scan(&ids); err != nil {
@@ -400,11 +397,12 @@ func TestSinceWindow(t *testing.T) {
 		last *time.Time
 		want time.Time
 	}{
-		"never crawled":   {nil, now.Add(-FirstWindow)},
-		"an hour ago":     {at(-time.Hour), now.Add(-time.Hour - CrawlOverlap)},
-		"a minute ago":    {at(-time.Minute), now.Add(-time.Minute - CrawlOverlap)},
-		"days ago":        {at(-72 * time.Hour), now.Add(-FirstWindow)},
-		"exactly the day": {at(-FirstWindow), now.Add(-FirstWindow)},
+		// Every crawl reads the same window, whatever the previous one did
+		"never crawled": {nil, now.Add(-Window)},
+		"an hour ago":   {at(-time.Hour), now.Add(-Window)},
+		"a minute ago":  {at(-time.Minute), now.Add(-Window)},
+		"days ago":      {at(-72 * time.Hour), now.Add(-Window)},
+		"just now":      {at(0), now.Add(-Window)},
 	} {
 		if got := since(c.last, now); !got.Equal(c.want) {
 			t.Errorf("%s: since = %s, want %s", name, got, c.want)
@@ -529,9 +527,9 @@ func TestCrawlingAgainFillsAMissingAuthor(t *testing.T) {
 	}
 }
 
-// The schedule starts at 05:00 Vietnam time every day and then follows the
-// channel's own interval, counted from that hour.
-func TestScheduleStartsAtFiveAndFollowsTheInterval(t *testing.T) {
+// The schedule runs around the clock, each channel on its own interval
+// counted from midnight Vietnam time.
+func TestScheduleRunsRoundTheClockOnTheInterval(t *testing.T) {
 	pool, ctx := setup(t)
 	vn := time.FixedZone("ICT", 7*3600)
 	at := func(h, m int) time.Time { return time.Date(2026, 12, 8, h, m, 0, 0, vn) }
@@ -543,7 +541,7 @@ func TestScheduleStartsAtFiveAndFollowsTheInterval(t *testing.T) {
 	}
 	due := func(now time.Time) []string {
 		t.Helper()
-		rows, err := sqlc.New(pool).ListCrawlTargets(ctx, sqlc.ListCrawlTargetsParams{OnlyDue: true, At: now, StartHour: ScheduleStartHour})
+		rows, err := sqlc.New(pool).ListCrawlTargets(ctx, sqlc.ListCrawlTargetsParams{OnlyDue: true, At: now})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -566,26 +564,27 @@ func TestScheduleStartsAtFiveAndFollowsTheInterval(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// nhom-a: every hour (the default), never crawled. nhom-b: every 30 minutes, crawled yesterday evening.
-	yesterday := at(5, 0).Add(-10 * time.Hour)
-	set("nhom-a", nil, 60)
+	// nhom-a: every two hours (the default), never crawled. nhom-b: every 30 minutes, crawled yesterday evening.
+	yesterday := at(0, 0).Add(-5 * time.Hour)
+	set("nhom-a", nil, 120)
 	set("nhom-b", &yesterday, 30)
-	check("before 05:00 nothing is due, not even a channel never crawled", at(4, 59))
-	check("at 05:00 the day's first crawl", at(5, 0), "nhom-a", "nhom-b")
+	check("the small hours are no longer quiet: both are due at 02:00", at(2, 0), "nhom-a", "nhom-b")
 
-	// Both crawled a little after 05:00
-	crawled := at(5, 2)
-	set("nhom-a", &crawled, 60)
+	// Both crawled a little after 02:00
+	crawled := at(2, 3)
+	set("nhom-a", &crawled, 120)
 	set("nhom-b", &crawled, 30)
-	check("not again within the interval", at(5, 29))
-	check("the 30-minute channel at 05:30", at(5, 30), "nhom-b")
-	check("the hourly channel at 06:00, counted from 05:00 and not from when it ran", at(6, 0), "nhom-a", "nhom-b")
+	check("not again within the interval", at(2, 29))
+	check("the 30-minute channel at 02:30", at(2, 30), "nhom-b")
+	check("the two-hour channel at 04:00, counted from midnight and not from when it ran", at(4, 0), "nhom-a", "nhom-b")
+	// Twelve slots a day for the default interval: 00:00, 02:00, ... 22:00
+	check("and again at 22:00", at(22, 0), "nhom-a", "nhom-b")
 
-	// A crawl asked for by an editor runs at any hour
+	// A crawl asked for by an editor runs even within the interval, when nothing is due
 	if _, err := pool.Exec(ctx, `UPDATE tracked_groups SET crawl_requested_at = now() WHERE id = 'nhom-a'`); err != nil {
 		t.Fatal(err)
 	}
-	check("asked for at night", time.Date(2026, 12, 9, 2, 0, 0, 0, vn), "nhom-a")
+	check("asked for before its next slot", at(2, 29), "nhom-a")
 }
 
 func TestSourceAddresses(t *testing.T) {

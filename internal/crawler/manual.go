@@ -45,7 +45,7 @@ func (s *Service) RequestCrawl(ctx context.Context, groupID string) error {
 		return httpx.Conflict(msgPaused)
 	}
 	q := sqlc.New(s.pool)
-	targets, err := q.ListCrawlTargets(ctx, sqlc.ListCrawlTargetsParams{GroupID: &groupID, At: s.now(), StartHour: ScheduleStartHour})
+	targets, err := q.ListCrawlTargets(ctx, sqlc.ListCrawlTargetsParams{GroupID: &groupID, At: s.now()})
 	if err != nil {
 		return err
 	}
@@ -78,7 +78,7 @@ func (s *Service) RequestCrawlAll(ctx context.Context) (int, error) {
 		return 0, httpx.Conflict(msgPaused)
 	}
 	q := sqlc.New(s.pool)
-	targets, err := q.ListCrawlTargets(ctx, sqlc.ListCrawlTargetsParams{At: s.now(), StartHour: ScheduleStartHour})
+	targets, err := q.ListCrawlTargets(ctx, sqlc.ListCrawlTargetsParams{At: s.now()})
 	if err != nil {
 		return 0, err
 	}

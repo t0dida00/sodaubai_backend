@@ -43,8 +43,9 @@ type ImportResult struct {
 	Errors  []RowError `json:"errors"`
 }
 
-// DefaultInterval is the crawl interval of an imported channel that gives none.
-const DefaultInterval = 60
+// DefaultInterval is the crawl interval of an imported channel that gives
+// none, in minutes: the same two hours as the column's default.
+const DefaultInterval = 120
 
 // Import adds channels in bulk, all or nothing: every line is checked first
 // (the same rules as a channel added by hand, a name used once in the file

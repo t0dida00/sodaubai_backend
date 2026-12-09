@@ -6,29 +6,26 @@
 -- editor asked for or whose scheduled time has come; group_id, when given,
 -- picks one channel whatever its schedule.
 --
--- The schedule: each day (Vietnam time) the first crawl is at start_hour, then
--- one every crawl_interval counted from that hour (05:00, 06:00, ... for one
--- hour), until midnight. A channel is due when it was not crawled since the
--- latest of those times; before start_hour nothing is due. "at" is the
--- current time.
+-- The schedule runs around the clock: each day (Vietnam time) the slots are
+-- counted from midnight, one every crawl_interval (00:00, 02:00, ... for the
+-- default of two hours). A channel is due when it was not crawled since the
+-- latest slot that has passed. "at" is the current time.
 SELECT g.id, g.name, g.url, g.last_crawled_at,
        b.id AS bot_id, b.label AS bot_label, b.secret_ref, b.status AS bot_status
 FROM tracked_groups g
 JOIN bot_accounts b ON b.id = g.bot_account_id
 CROSS JOIN LATERAL (
     SELECT sqlc.arg(at)::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh' AS at,
-           date_trunc('day', sqlc.arg(at)::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh')
-               + make_interval(hours => sqlc.arg(start_hour)::int) AS day_start
+           date_trunc('day', sqlc.arg(at)::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh') AS day_start
 ) local
 WHERE g.active AND g.platform = 'facebook'
   AND (sqlc.narg(group_id)::text IS NULL OR g.id = sqlc.narg(group_id))
   AND (NOT sqlc.arg(only_due)::boolean
        OR g.crawl_requested_at IS NOT NULL
-       OR (local.at >= local.day_start
-           AND (g.last_crawled_at IS NULL
-                OR g.last_crawled_at AT TIME ZONE 'Asia/Ho_Chi_Minh'
-                   < local.day_start + floor(extract(epoch FROM local.at - local.day_start)
-                                             / extract(epoch FROM g.crawl_interval)) * g.crawl_interval)))
+       OR g.last_crawled_at IS NULL
+       OR g.last_crawled_at AT TIME ZONE 'Asia/Ho_Chi_Minh'
+          < local.day_start + floor(extract(epoch FROM local.at - local.day_start)
+                                    / extract(epoch FROM g.crawl_interval)) * g.crawl_interval)
 ORDER BY g.crawl_requested_at NULLS LAST, g.last_crawled_at NULLS FIRST, g.id;
 
 -- name: GetBotByLabel :one

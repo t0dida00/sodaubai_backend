@@ -64,6 +64,9 @@ type Service struct {
 	workerID string
 	// now is the clock that decides which posts are from today.
 	now func() time.Time
+	// pause waits between two channels of a pass; tests replace it so they do
+	// not sleep. It returns early when ctx is done.
+	pause func(ctx context.Context, d time.Duration)
 	// wake lets a crawl an editor asked for start the next pass at once.
 	wake chan struct{}
 	// Notify tells the editors when an account is stopped; nil sends nothing.
@@ -78,7 +81,10 @@ type Service struct {
 // NewService creates a Service. profiles is the directory holding one browser
 // profile per account, named by the account's secret_ref.
 func NewService(pool *pgxpool.Pool, browser Browser, logger *slog.Logger, profiles, workerID string) *Service {
-	return &Service{pool: pool, browser: browser, logger: logger, profiles: profiles, workerID: workerID, now: time.Now, wake: make(chan struct{}, 1)}
+	return &Service{
+		pool: pool, browser: browser, logger: logger, profiles: profiles, workerID: workerID,
+		now: time.Now, pause: sleep, wake: make(chan struct{}, 1),
+	}
 }
 
 // Result sums up one pass.
@@ -138,12 +144,13 @@ func (s *Service) RunOnce(ctx context.Context, groupID *string) (Result, error) 
 	}
 
 	q := sqlc.New(s.pool)
-	targets, err := q.ListCrawlTargets(ctx, sqlc.ListCrawlTargetsParams{GroupID: groupID, OnlyDue: groupID == nil, At: s.now(), StartHour: ScheduleStartHour})
+	targets, err := q.ListCrawlTargets(ctx, sqlc.ListCrawlTargetsParams{GroupID: groupID, OnlyDue: groupID == nil, At: s.now()})
 	if err != nil {
 		return res, err
 	}
 	stopped := map[int64]bool{} // accounts stopped during this pass
 
+	crawled := 0 // channels actually opened in this pass, to space them out
 	for _, t := range targets {
 		if err := ctx.Err(); err != nil {
 			return res, err
@@ -152,6 +159,16 @@ func (s *Service) RunOnce(ctx context.Context, groupID *string) (Result, error) 
 			s.logger.Info("channel skipped: its account is not active", "group", t.ID, "bot", t.BotLabel)
 			continue
 		}
+		// Between two channels, wait: one reader does not open them back to back.
+		if crawled > 0 {
+			gap := channelGap()
+			s.logger.Info("waiting before the next channel", "group", t.ID, "wait", gap.Round(time.Second))
+			s.pause(ctx, gap)
+			if err := ctx.Err(); err != nil {
+				return res, err
+			}
+		}
+		crawled++
 		found, added, runErr, err := s.run(ctx, q, t)
 		if err != nil {
 			return res, err
@@ -359,32 +376,20 @@ func sourceKind(raw string) string {
 // group, page or profile (see sourceKind).
 func IsSourceURL(raw string) bool { return sourceKind(raw) != sourceNone }
 
-// FirstWindow is how far back the first crawl of a channel reads. Later
-// crawls only read what was written since the previous one, with
-// CrawlOverlap to spare, so nothing written between two crawls is missed.
+// Window is how far back every crawl reads, the first one of a channel
+// included. With the default interval of two hours it leaves an hour of
+// overlap, so a post written between two crawls is not missed, and a post
+// whose time the feed rounds down is still caught.
 // Until 2026-12-10 the rule was "the same calendar day", which dropped a post
-// written at 23:59 as soon as the next crawl ran after midnight.
-const (
-	FirstWindow = 24 * time.Hour
-	// CrawlOverlap also covers a post whose time the feed rounds down, and a
-	// crawl that started before the previous one was recorded.
-	CrawlOverlap = time.Hour
-)
+// written at 23:59 as soon as the next crawl ran after midnight; it then read
+// from the previous crawl, which let a missed pass leave a gap.
+const Window = 3 * time.Hour
 
-// since is the moment a crawl reads from: the previous crawl less
-// CrawlOverlap, or FirstWindow back when the channel was never crawled. Never
-// further back than FirstWindow, so a channel left alone for days does not
-// bring in its whole feed.
-func since(lastCrawledAt *time.Time, now time.Time) time.Time {
-	oldest := now.Add(-FirstWindow)
-	if lastCrawledAt == nil {
-		return oldest
-	}
-	from := lastCrawledAt.Add(-CrawlOverlap)
-	if from.Before(oldest) {
-		return oldest
-	}
-	return from
+// since is the moment a crawl reads from: always Window back, whether or not
+// the channel was crawled before. A channel left alone for days therefore
+// brings in the last three hours, not its whole feed.
+func since(_ *time.Time, now time.Time) time.Time {
+	return now.Add(-Window)
 }
 
 // postedSince keeps the posts written after a moment. Older posts in the feed
