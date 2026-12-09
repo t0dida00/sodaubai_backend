@@ -1,0 +1,70 @@
+# The whole site as one Coolify "Docker Compose" resource (see README.md in
+# this folder). Coolify's own proxy serves HTTPS, so there is no Caddy here:
+# give the "web" service its domain in Coolify, with port 3000.
+#
+# SERVICE_PASSWORD_* are generated and kept by Coolify; the other variables
+# show up in its "Environment Variables" tab.
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sodaubai
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      POSTGRES_DB: sodaubai
+    # Only on the server itself: for the crawler's SSH tunnel.
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sodaubai"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  # Applies pending migrations, then exits; the API waits for it.
+  migrate:
+    image: ghcr.io/t0dida00/sodaubai_backend:latest
+    pull_policy: always
+    restart: "no"
+    exclude_from_hc: true
+    command: ["/app/migrate"]
+    environment:
+      DATABASE_URL: postgres://sodaubai:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/sodaubai?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    image: ghcr.io/t0dida00/sodaubai_backend:latest
+    pull_policy: always
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://sodaubai:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/sodaubai?sslmode=disable
+      INTERNAL_TOKEN: ${SERVICE_PASSWORD_64_INTERNAL}
+      # The site's public address, for the links in Telegram notifications.
+      ADMIN_BASE_URL: ${SITE_URL:-}
+      TYPESAFE_API_KEY: ${TYPESAFE_API_KEY:-}
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes:
+      - media:/data/media
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    image: ghcr.io/t0dida00/sodaubai:latest
+    pull_policy: always
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: http://api:8080
+      INTERNAL_TOKEN: ${SERVICE_PASSWORD_64_INTERNAL}
+      # cf-connecting-ip when the domain goes through Cloudflare's proxy; empty otherwise.
+      CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-}
+    depends_on:
+      - api
+
+volumes:
+  postgres-data:
+  media:
