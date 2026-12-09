@@ -29,3 +29,7 @@ SELECT EXISTS (SELECT 1 FROM bot_accounts WHERE lower(label) = lower(sqlc.arg(la
 
 -- name: CountBotsByStatus :many
 SELECT status, count(*) AS count FROM bot_accounts GROUP BY status;
+
+-- name: BotIDsByLabel :many
+-- Every crawler account by its name, for matching names typed in a CSV import.
+SELECT id, label FROM bot_accounts;

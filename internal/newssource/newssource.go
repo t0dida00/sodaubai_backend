@@ -188,8 +188,12 @@ func audit(ctx context.Context, q *sqlc.Queries, editor auth.Editor, action stri
 //	GET  /admin/news-sources           → []Source
 //	POST /admin/news-sources      Input → {id}
 //	PUT  /admin/news-sources/{id} Input → {id}
+//	POST /admin/news-sources/import {rows} → ImportResult
 func Register(r *httpx.Router, svc *Service, authSvc *auth.Service, logger *slog.Logger) {
 	protect := func(fn http.HandlerFunc) http.HandlerFunc { return authSvc.Require(logger, fn) }
+	registerImport(r, svc, protect, func(w http.ResponseWriter, req *http.Request, v any, err error) {
+		httpx.Respond(w, req, logger, v, err)
+	})
 
 	r.Handle(http.MethodGet, "/admin/news-sources", protect(func(w http.ResponseWriter, req *http.Request) {
 		list, err := svc.List(req.Context())

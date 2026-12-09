@@ -9,6 +9,36 @@ import (
 	"context"
 )
 
+const botIDsByLabel = `-- name: BotIDsByLabel :many
+SELECT id, label FROM bot_accounts
+`
+
+type BotIDsByLabelRow struct {
+	ID    int64
+	Label string
+}
+
+// Every crawler account by its name, for matching names typed in a CSV import.
+func (q *Queries) BotIDsByLabel(ctx context.Context) ([]BotIDsByLabelRow, error) {
+	rows, err := q.db.Query(ctx, botIDsByLabel)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BotIDsByLabelRow{}
+	for rows.Next() {
+		var i BotIDsByLabelRow
+		if err := rows.Scan(&i.ID, &i.Label); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const botLabelTaken = `-- name: BotLabelTaken :one
 SELECT EXISTS (SELECT 1 FROM bot_accounts WHERE lower(label) = lower($1) AND id <> $2)
 `

@@ -211,24 +211,7 @@ func (s *Service) CrawlsPage(ctx context.Context, status, groupID string, page, 
 	if err != nil {
 		return CrawlLog{}, err
 	}
-	items := make([]Crawl, len(rows))
-	for i, r := range rows {
-		c := Crawl{
-			ID: r.ID, Status: r.Status, StartedAt: post.InVietnam(r.StartedAt), FinishedAt: inVietnam(r.FinishedAt),
-			Found: int(r.Found), New: int(r.Items), Message: r.Message,
-		}
-		if r.FinishedAt != nil {
-			d := int(r.FinishedAt.Sub(r.StartedAt).Round(time.Second).Seconds())
-			c.DurationSeconds = &d
-		}
-		if r.GroupID != nil && r.GroupName != nil && r.GroupUrl != nil {
-			c.Channel = &Ref{ID: *r.GroupID, Name: *r.GroupName, URL: *r.GroupUrl}
-		}
-		if r.BotID != nil && r.BotLabel != nil {
-			c.Bot = &BotRef{ID: *r.BotID, Label: *r.BotLabel}
-		}
-		items[i] = c
-	}
+	items := crawlsOf(rows)
 
 	channelRows, err := s.q.ListChannelLastCrawls(ctx, staleBefore)
 	if err != nil {
@@ -310,6 +293,32 @@ func (s *Service) ActivityPage(ctx context.Context, category, kind string, page,
 	if err != nil {
 		return ActivityLog{}, err
 	}
+	return ActivityLog{Items: activitiesOf(rows), Total: total, Page: page, PageSize: size, Counts: counts}, nil
+}
+
+func crawlsOf(rows []sqlc.ListCrawlLogsRow) []Crawl {
+	items := make([]Crawl, len(rows))
+	for i, r := range rows {
+		c := Crawl{
+			ID: r.ID, Status: r.Status, StartedAt: post.InVietnam(r.StartedAt), FinishedAt: inVietnam(r.FinishedAt),
+			Found: int(r.Found), New: int(r.Items), Message: r.Message,
+		}
+		if r.FinishedAt != nil {
+			d := int(r.FinishedAt.Sub(r.StartedAt).Round(time.Second).Seconds())
+			c.DurationSeconds = &d
+		}
+		if r.GroupID != nil && r.GroupName != nil && r.GroupUrl != nil {
+			c.Channel = &Ref{ID: *r.GroupID, Name: *r.GroupName, URL: *r.GroupUrl}
+		}
+		if r.BotID != nil && r.BotLabel != nil {
+			c.Bot = &BotRef{ID: *r.BotID, Label: *r.BotLabel}
+		}
+		items[i] = c
+	}
+	return items
+}
+
+func activitiesOf(rows []sqlc.ListActivityRow) []Activity {
 	items := make([]Activity, len(rows))
 	for i, r := range rows {
 		a := Activity{
@@ -324,7 +333,7 @@ func (s *Service) ActivityPage(ctx context.Context, category, kind string, page,
 		}
 		items[i] = a
 	}
-	return ActivityLog{Items: items, Total: total, Page: page, PageSize: size, Counts: counts}, nil
+	return items
 }
 
 // Register mounts the Monitor routes on r (editors only):
@@ -336,7 +345,14 @@ func (s *Service) ActivityPage(ctx context.Context, category, kind string, page,
 //
 // pageSize is PageSize when absent (the page shows the newest entries; the
 // "all logs" view loads larger pages as it scrolls).
+//
+// Both logs can also be downloaded as a CSV file, with the same filters and
+// without pages (ExportLimit entries at most, newest first; see export.go):
+//
+//	GET /admin/monitor/crawls/export?status&group&from&to
+//	GET /admin/monitor/activity/export?category&status&from&to
 func Register(r *httpx.Router, svc *Service, authSvc *auth.Service, logger *slog.Logger) {
+	registerExport(r, svc, authSvc, logger)
 	r.Handle(http.MethodGet, "/admin/monitor/crawls", authSvc.Require(logger, func(w http.ResponseWriter, req *http.Request) {
 		q := req.URL.Query()
 		rng, err := ParseRange(q.Get("from"), q.Get("to"))

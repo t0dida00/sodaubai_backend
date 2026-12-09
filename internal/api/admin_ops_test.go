@@ -322,3 +322,110 @@ func TestAdminManualPost(t *testing.T) {
 		t.Errorf("public GET of a manual draft = %d, want 404", status)
 	}
 }
+
+func TestAdminChannelImport(t *testing.T) {
+	srv := newAdminServer(t)
+	base := srv.URL + Prefix
+	token := login(t, base)
+	var bot map[string]any
+	if status := call(t, http.MethodPost, base+"/admin/bots", token, map[string]any{"label": "FB Bot", "secretRef": "fb/bot-1"}, &bot); status != http.StatusOK {
+		t.Fatalf("create bot = %d", status)
+	}
+
+	// One wrong line: nothing is created, every problem is listed by line
+	bad := []channel.ImportRow{
+		{Line: 2, Name: "Nhóm A", URL: "https://www.facebook.com/groups/a", Bot: "fb bot"},
+		{Line: 3, Name: "Nhóm A", URL: "https://www.facebook.com/groups/a2"},
+		{Line: 4, Name: "Review Sài Gòn"},
+		{Line: 5, Name: "Nhóm C", URL: "facebook.com/groups/c"},
+		{Line: 6, Name: "Nhóm D", Bot: "Không có"},
+	}
+	var res channel.ImportResult
+	if status := call(t, http.MethodPost, base+"/admin/channels/import", token, map[string]any{"rows": bad}, &res); status != http.StatusOK || res.Created != 0 {
+		t.Fatalf("bad import = %d %+v", status, res)
+	}
+	lines := []int{}
+	for _, e := range res.Errors {
+		lines = append(lines, e.Line)
+	}
+	if !slices.Equal(lines, []int{3, 4, 5, 6}) || !strings.Contains(res.Errors[0].Message, "line 2") || !strings.Contains(res.Errors[3].Message, "Không có") {
+		t.Errorf("errors = %+v", res.Errors)
+	}
+	var channels []channel.Channel
+	call(t, http.MethodGet, base+"/admin/channels", token, nil, &channels)
+	before := len(channels)
+
+	// All good: every line is created, active, with its bot and the default interval
+	good := []channel.ImportRow{
+		{Line: 2, Name: "Nhóm A", URL: "https://www.facebook.com/groups/a", Bot: "fb bot", Members: 1200},
+		{Line: 3, Name: "Trang B", URL: "https://www.facebook.com/trangb", CrawlIntervalMinutes: 30},
+	}
+	if status := call(t, http.MethodPost, base+"/admin/channels/import", token, map[string]any{"rows": good}, &res); status != http.StatusOK || res.Created != 2 || len(res.Errors) != 0 {
+		t.Fatalf("good import = %d %+v", status, res)
+	}
+	call(t, http.MethodGet, base+"/admin/channels", token, nil, &channels)
+	if len(channels) != before+2 {
+		t.Fatalf("channels = %d, want %d", len(channels), before+2)
+	}
+	for _, c := range channels {
+		switch c.Name {
+		case "Nhóm A":
+			if !c.Active || c.Bot == nil || c.Bot.Label != "FB Bot" || c.CrawlIntervalMinutes != channel.DefaultInterval || c.Members != 1200 {
+				t.Errorf("Nhóm A = %+v", c)
+			}
+		case "Trang B":
+			if c.Bot != nil || c.CrawlIntervalMinutes != 30 {
+				t.Errorf("Trang B = %+v", c)
+			}
+		}
+	}
+	if status := call(t, http.MethodPost, base+"/admin/channels/import", token, map[string]any{"rows": []channel.ImportRow{}}, nil); status != http.StatusUnprocessableEntity {
+		t.Errorf("empty import = %d, want 422", status)
+	}
+}
+
+func TestAdminNewsSourceImport(t *testing.T) {
+	srv := newAdminServer(t)
+	base := srv.URL + Prefix
+	token := login(t, base)
+	var sources []newssource.Source
+	call(t, http.MethodGet, base+"/admin/news-sources", token, nil, &sources)
+	before := len(sources)
+
+	// One wrong line: nothing is created, every problem is listed by line
+	bad := []newssource.ImportRow{
+		{Line: 2, Name: "Tuổi Trẻ", Domain: "https://tuoitre.vn/thoi-su", Active: true},
+		{Line: 3, Name: "Tuổi Trẻ", Domain: "tuoitre2.vn", Active: true},
+		{Line: 4, Name: "Tuổi Trẻ Online", Domain: "www.tuoitre.vn", Active: true},
+		{Line: 5, Name: "Hỏng", Domain: "không phải tên miền", Active: true},
+	}
+	var res newssource.ImportResult
+	if status := call(t, http.MethodPost, base+"/admin/news-sources/import", token, map[string]any{"rows": bad}, &res); status != http.StatusOK || res.Created != 0 {
+		t.Fatalf("bad import = %d %+v", status, res)
+	}
+	lines := []int{}
+	for _, e := range res.Errors {
+		lines = append(lines, e.Line)
+	}
+	if !slices.Equal(lines, []int{3, 4, 5}) || !strings.Contains(res.Errors[1].Message, "tuoitre.vn") {
+		t.Errorf("errors = %+v", res.Errors)
+	}
+
+	// All good: created with the domain reduced and the switch as given
+	good := []newssource.ImportRow{
+		{Line: 2, Name: "Tuổi Trẻ", Domain: "https://tuoitre.vn/thoi-su", Active: true},
+		{Line: 3, Name: "Thanh Niên", Domain: "thanhnien.vn", Active: false},
+	}
+	if status := call(t, http.MethodPost, base+"/admin/news-sources/import", token, map[string]any{"rows": good}, &res); status != http.StatusOK || res.Created != 2 || len(res.Errors) != 0 {
+		t.Fatalf("good import = %d %+v", status, res)
+	}
+	call(t, http.MethodGet, base+"/admin/news-sources", token, nil, &sources)
+	if len(sources) != before+2 {
+		t.Fatalf("sources = %d, want %d", len(sources), before+2)
+	}
+	for _, s := range sources {
+		if s.Name == "Tuổi Trẻ" && (s.Domain != "tuoitre.vn" || !s.Active) || s.Name == "Thanh Niên" && s.Active {
+			t.Errorf("source = %+v", s)
+		}
+	}
+}

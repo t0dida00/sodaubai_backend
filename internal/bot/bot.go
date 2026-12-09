@@ -224,8 +224,11 @@ func audit(ctx context.Context, q *sqlc.Queries, editor auth.Editor, action stri
 //	GET  /admin/bots           → []Account
 //	POST /admin/bots      Input → Account
 //	PUT  /admin/bots/{id} Input → Account
+//
+// and the CSV export and import (csv.go).
 func Register(r *httpx.Router, svc *Service, authSvc *auth.Service, logger *slog.Logger) {
 	protect := func(fn http.HandlerFunc) http.HandlerFunc { return authSvc.Require(logger, fn) }
+	registerCSV(r, svc, protect, logger, time.Now)
 
 	r.Handle(http.MethodGet, "/admin/bots", protect(func(w http.ResponseWriter, req *http.Request) {
 		list, err := svc.List(req.Context())

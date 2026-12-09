@@ -45,6 +45,7 @@ internal/
 ├─ server/       # http.Server lifecycle, graceful shutdown
 ├─ api/          # root handler: mounts every feature under /api/v1; contract tests against testdata/golden
 ├─ httpx/        # Router (prefix), JSON/Error/Respond, Problem errors, Logging/Recover middleware
+├─ csvx/         # CSV downloads for the admin: UTF-8 BOM, header line, formula cells made inert (Safe)
 ├─ db/           # pgx pool, migrations/, queries/ → sqlc/, dbtest/ (fresh database per test)
 │
 │  # public API
@@ -62,12 +63,12 @@ internal/
 ├─ auth/         # editors, password login, sessions, login rate limit, Require middleware
 ├─ review/       # posts by state with filters, manual drafts, edit, state changes, news links, audit log, purge of rejected and revoked posts
 ├─ dashboard/    # numbers, alerts, charts, review queue
-├─ channel/      # tracked groups ("kênh nguồn"): list/add/edit/pause, crawl state
-├─ newssource/   # news sites ("kênh báo chí")
-├─ bot/          # crawler accounts: label + secret name only
+├─ channel/      # tracked groups ("kênh nguồn"): list/add/edit/pause, crawl state, CSV import (import.go: all or nothing, bot by name)
+├─ newssource/   # news sites ("kênh báo chí"), CSV import (import.go: all or nothing)
+├─ bot/          # crawler accounts: label + secret name only; CSV export and import (csv.go: all or nothing, imported accounts paused)
 ├─ automation/   # worker heartbeats + pipeline runs (Recorder)
 ├─ setting/      # runtime settings (key/value jsonb merged with defaults)
-├─ monitor/      # Monitor: crawl log (automation_runs) + activity log (audit_log), read only; filtered by status (outcome / action kind) and date range
+├─ monitor/      # Monitor: crawl log (automation_runs) + activity log (audit_log), read only; filtered by status (outcome / action kind) and date range; CSV export of either (export.go)
 ├─ notify/       # Telegram messages to the editors, each event once (notifications_sent)
 ├─ crawlreport/  # Telegram report of every crawl: failure at once; new posts once labelled (counts per label + relevant titles and links)
 ├─ alerts/       # every 5 min: channels failing 3 crawls in a row, relevant drafts about to expire → notify
