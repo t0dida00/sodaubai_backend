@@ -50,6 +50,7 @@ const Version = "0.1.0"
 const (
 	checkpointMessage = "Facebook asked to verify the account (checkpoint). Resolve it on the account, then activate it again."
 	failedMessage     = "Could not crawl the channel (browser or connection error). See the server log for the reason."
+	notGroupMessage   = "This channel's address is not a Facebook group. Only groups (https://www.facebook.com/groups/…) can be crawled, not pages or profiles: correct the address or pause the channel."
 	loggedOutMessage  = "The login session expired. Log in again on the crawler machine, then activate the account again."
 )
 
@@ -184,6 +185,9 @@ func (s *Service) run(ctx context.Context, q *sqlc.Queries, t sqlc.ListCrawlTarg
 		status = "failed"
 		// Shown to editors: the platform's stop reason, or a general note (the details are in the log).
 		text := failedMessage
+		if errors.Is(runErr, errNotGroup) {
+			text = notGroupMessage
+		}
 		message = &text
 		var stop stopError
 		if errors.As(runErr, &stop) {
@@ -210,10 +214,13 @@ type stopError struct {
 
 func (e stopError) Error() string { return e.message }
 
+// errNotGroup: the channel's address is something else than a Facebook group.
+var errNotGroup = errors.New("not a Facebook group (https://www.facebook.com/groups/…)")
+
 func (s *Service) crawl(ctx context.Context, q *sqlc.Queries, t sqlc.ListCrawlTargetsRow) (found, added int, err error) {
 	// The logged-in browser only ever opens a Facebook group, whatever an editor typed
 	if !IsGroupURL(t.Url) {
-		return 0, 0, fmt.Errorf("channel address %q is not a Facebook group (https://www.facebook.com/groups/…)", t.Url)
+		return 0, 0, fmt.Errorf("channel address %q: %w", t.Url, errNotGroup)
 	}
 	dir, err := ProfileDir(s.profiles, t.SecretRef)
 	if err != nil {

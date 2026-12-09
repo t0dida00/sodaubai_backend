@@ -575,3 +575,19 @@ func TestChannelOutsideFacebookIsNotOpened(t *testing.T) {
 		t.Errorf("result %+v, %v, fetched %v; want a failed crawl and no page opened", res, err, fetch.calls)
 	}
 }
+
+func TestAChannelThatIsNotAGroupSaysSo(t *testing.T) {
+	pool, ctx := setup(t)
+	if _, err := pool.Exec(ctx, `UPDATE tracked_groups SET url = 'https://www.facebook.com/some.page' WHERE id = 'nhom-a'`); err != nil {
+		t.Fatal(err)
+	}
+	fetch := &fakeFetcher{}
+	res, err := newService(pool, fetch).RunOnce(ctx, nil)
+	if err != nil || res != (Result{Failed: 1}) || len(fetch.calls) != 0 {
+		t.Fatalf("result = %+v, %v; browser opened %d times, want 0", res, err, len(fetch.calls))
+	}
+	var message string
+	if err := pool.QueryRow(ctx, `SELECT message FROM automation_runs WHERE group_id = 'nhom-a' AND status = 'failed'`).Scan(&message); err != nil || message != notGroupMessage {
+		t.Errorf("run message = %q, %v; want the not-a-group message", message, err)
+	}
+}
