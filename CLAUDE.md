@@ -71,7 +71,7 @@ internal/
 ├─ alerts/       # every 5 min: channels failing 3 crawls in a row, relevant drafts about to expire → notify
 │
 │  # ingestion
-├─ crawler/      # Facebook group feed → drafts; schedule, "Quét ngay" queue, bot login
+├─ crawler/      # Facebook group, page or profile feed → drafts; schedule, "Quét ngay" queue, bot login
 ├─ classifier/   # relevance label of new drafts, with jev/
 ├─ analysis/     # duplicates, topics, location, participants of new drafts, with hf/
 └─ seed/         # loads mock data (cmd/seed and tests)
@@ -151,7 +151,7 @@ A media item has two addresses: `src` (the source's own, used first by the pages
 - **Removed and rejected content**: a taken-down post leaves the public API and its stored media stops being served; a rejected post is deleted with its media and links after 48 hours (`review.RejectedRetention`).
 - **Search log**: keyword and time only. No IP, cookie or user id. A visitor's keyword counts once a minute (`searchlog.RepeatWindow`): the address is kept in memory for that minute only.
 - **Abuse protection** (`internal/httpx`: `Gate`, `RateLimit`, `SecureHeaders`; `api.Security`): the API listens on `127.0.0.1` by default (`HOST`); with `INTERNAL_TOKEN` every call but `/health` needs `X-Internal-Token`, and only then is `X-Client-IP` believed (a call naming no visitor is the frontend's own: cached reads, build-time prerendering; not limited). Rate limits per client: public reads, `POST /search-log`, `POST /admin/login` (`RATE_LIMIT_*`); editors' own requests are not limited. Without a token a loopback caller is the frontend speaking for everyone and is not limited per request. Failed logins are throttled per client+email and per email (`auth/limiter.go`), counted before the password check. A password change ends the editor's sessions. Visitor addresses are only used in memory for the limits: never stored or logged.
-- **Crawler targets**: the logged-in browser only opens `https://*.facebook.com/groups/…` (`crawler.IsGroupURL`), and only media addresses on `mediastore.SourceHosts` are stored (`mediastore.IsSourceURL`).
+- **Crawler targets**: the logged-in browser only opens a Facebook group (`/groups/…`), or the timeline of a page or a person (`/<user name>`, `/profile.php?id=<number>`, `/people/<name>/<number>`, `/p/<name-number>`; added at the owner's request on 2026-12-09), never another screen of the site (`crawler.IsSourceURL` / `sourceKind`, with `reservedPaths`); a channel with any other address fails with its own message, and only media addresses on `mediastore.SourceHosts` are stored (`mediastore.IsSourceURL`).
 - **Do not add back**: a confidence score (`aiConfidence`, dropped in `00004`), severity or score (`00006`), reaction/comment/share counts (`engagement`).
 - **Outside services** get the post's text only: no media, links, group names, or anything about editors.
 

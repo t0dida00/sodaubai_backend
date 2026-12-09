@@ -520,22 +520,55 @@ func TestScheduleStartsAtSevenAndFollowsTheInterval(t *testing.T) {
 	check("asked for at night", time.Date(2026, 12, 9, 2, 0, 0, 0, vn), "nhom-a")
 }
 
-func TestIsGroupURL(t *testing.T) {
-	for raw, want := range map[string]bool{
-		"https://www.facebook.com/groups/reviewsaigon":  true,
-		"https://facebook.com/groups/123456/?ref=share": true,
-		"https://m.facebook.com/groups/abc":             true,
-		"http://www.facebook.com/groups/abc":            false,
-		"https://www.facebook.com/somepage":             false,
-		"https://www.facebook.com/groups/":              false,
-		"https://facebook.com.evil.example/groups/abc":  false,
-		"https://user@www.facebook.com/groups/abc":      false,
-		"https://www.facebook.com:8443/groups/abc":      false,
-		"https://169.254.169.254/groups/abc":            false,
-		"https://intranet.local/groups/abc":             false,
+func TestSourceAddresses(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://www.facebook.com/groups/reviewsaigon":         sourceGroup,
+		"https://facebook.com/groups/123456/?ref=share":        sourceGroup,
+		"https://m.facebook.com/groups/abc":                    sourceGroup,
+		"https://www.facebook.com/khongsocho.official":         sourceTimeline,
+		"https://www.facebook.com/somepage/":                   sourceTimeline,
+		"https://www.facebook.com/profile.php?id=100012345":    sourceTimeline,
+		"https://www.facebook.com/people/Some-Name/100012345/": sourceTimeline,
+		"https://www.facebook.com/p/Some-Name-100012345/":      sourceTimeline,
+		"http://www.facebook.com/groups/abc":                   sourceNone,
+		"https://www.facebook.com/groups/":                     sourceNone,
+		"https://www.facebook.com/":                            sourceNone,
+		"https://www.facebook.com/settings":                    sourceNone,
+		"https://www.facebook.com/messages":                    sourceNone,
+		"https://www.facebook.com/logout.php":                  sourceNone,
+		"https://www.facebook.com/somepage?sk=about":           sourceNone,
+		"https://www.facebook.com/somepage/about":              sourceNone,
+		"https://www.facebook.com/profile.php?id=1&sk=friends": sourceNone,
+		"https://www.facebook.com/profile.php?id=abc":          sourceNone,
+		"https://www.facebook.com/abc":                         sourceNone, // user names have 5 characters or more
+		"https://facebook.com.evil.example/groups/abc":         sourceNone,
+		"https://user@www.facebook.com/groups/abc":             sourceNone,
+		"https://www.facebook.com:8443/groups/abc":             sourceNone,
+		"https://169.254.169.254/groups/abc":                   sourceNone,
+		"https://intranet.local/somepage":                      sourceNone,
 	} {
-		if got := IsGroupURL(raw); got != want {
-			t.Errorf("IsGroupURL(%q) = %v, want %v", raw, got, want)
+		if got := sourceKind(raw); got != want {
+			t.Errorf("sourceKind(%q) = %q, want %q", raw, got, want)
+		}
+		if IsSourceURL(raw) != (want != sourceNone) {
+			t.Errorf("IsSourceURL(%q) disagrees with sourceKind", raw)
+		}
+	}
+}
+
+func TestFeedAndPostAddresses(t *testing.T) {
+	for _, c := range []struct{ channel, feed, post string }{
+		{"https://www.facebook.com/groups/abc", "https://www.facebook.com/groups/abc?sorting_setting=CHRONOLOGICAL", "https://www.facebook.com/groups/abc/posts/77/"},
+		{"https://www.facebook.com/somepage/", "https://www.facebook.com/somepage/", "https://www.facebook.com/somepage/posts/77/"},
+		{"https://m.facebook.com/profile.php?id=1000", "https://m.facebook.com/profile.php?id=1000", "https://www.facebook.com/1000/posts/77/"},
+		{"https://www.facebook.com/people/Some-Name/1000/", "https://www.facebook.com/people/Some-Name/1000/", "https://www.facebook.com/1000/posts/77/"},
+		{"https://www.facebook.com/p/Some-Name-1000/", "https://www.facebook.com/p/Some-Name-1000/", "https://www.facebook.com/1000/posts/77/"},
+	} {
+		if got := feedURL(c.channel); got != c.feed {
+			t.Errorf("feedURL(%q) = %q, want %q", c.channel, got, c.feed)
+		}
+		if got := postURL(c.channel, "77"); got != c.post {
+			t.Errorf("postURL(%q) = %q, want %q", c.channel, got, c.post)
 		}
 	}
 }
@@ -578,7 +611,7 @@ func TestChannelOutsideFacebookIsNotOpened(t *testing.T) {
 
 func TestAChannelThatIsNotAGroupSaysSo(t *testing.T) {
 	pool, ctx := setup(t)
-	if _, err := pool.Exec(ctx, `UPDATE tracked_groups SET url = 'https://www.facebook.com/some.page' WHERE id = 'nhom-a'`); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE tracked_groups SET url = 'https://www.facebook.com/settings' WHERE id = 'nhom-a'`); err != nil {
 		t.Fatal(err)
 	}
 	fetch := &fakeFetcher{}

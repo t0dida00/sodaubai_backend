@@ -25,6 +25,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -50,7 +51,7 @@ const Version = "0.1.0"
 const (
 	checkpointMessage = "Facebook asked to verify the account (checkpoint). Resolve it on the account, then activate it again."
 	failedMessage     = "Could not crawl the channel (browser or connection error). See the server log for the reason."
-	notGroupMessage   = "This channel's address is not a Facebook group. Only groups (https://www.facebook.com/groups/…) can be crawled, not pages or profiles: correct the address or pause the channel."
+	notGroupMessage   = "This channel's address is not a Facebook group, page or profile, so it cannot be crawled: correct the address or pause the channel."
 	loggedOutMessage  = "The login session expired. Log in again on the crawler machine, then activate the account again."
 )
 
@@ -214,12 +215,12 @@ type stopError struct {
 
 func (e stopError) Error() string { return e.message }
 
-// errNotGroup: the channel's address is something else than a Facebook group.
-var errNotGroup = errors.New("not a Facebook group (https://www.facebook.com/groups/…)")
+// errNotGroup: the channel's address is not a Facebook group, page or profile.
+var errNotGroup = errors.New("not a Facebook group, page or profile")
 
 func (s *Service) crawl(ctx context.Context, q *sqlc.Queries, t sqlc.ListCrawlTargetsRow) (found, added int, err error) {
-	// The logged-in browser only ever opens a Facebook group, whatever an editor typed
-	if !IsGroupURL(t.Url) {
+	// The logged-in browser only ever opens a group, a page or a profile, whatever an editor typed
+	if !IsSourceURL(t.Url) {
 		return 0, 0, fmt.Errorf("channel address %q: %w", t.Url, errNotGroup)
 	}
 	dir, err := ProfileDir(s.profiles, t.SecretRef)
@@ -260,17 +261,72 @@ func (s *Service) crawl(ctx context.Context, q *sqlc.Queries, t sqlc.ListCrawlTa
 	return len(items), added, nil
 }
 
-// IsGroupURL reports whether raw is the https address of a Facebook group: the
-// only kind of page the crawler opens with an account's session.
-func IsGroupURL(raw string) bool {
+// Source kinds: what a channel's address points at.
+const (
+	sourceNone     = ""
+	sourceGroup    = "group"
+	sourceTimeline = "timeline" // a page's or a person's own posts
+)
+
+// reservedPaths are first path segments of facebook.com that are parts of the
+// site, not a page or a profile; the logged-in browser never opens them.
+var reservedPaths = map[string]bool{
+	"login": true, "logout": true, "checkpoint": true, "recover": true, "settings": true, "messages": true,
+	"marketplace": true, "watch": true, "gaming": true, "events": true, "friends": true, "notifications": true,
+	"bookmarks": true, "pages": true, "groups": true, "people": true, "stories": true, "reels": true,
+	"photo": true, "photos": true, "videos": true, "share": true, "sharer": true, "dialog": true,
+	"plugins": true, "policies": true, "privacy": true, "help": true, "business": true, "adsmanager": true,
+	"profile": true, "search": true, "hashtag": true, "saved": true, "memories": true, "fundraisers": true,
+	"composer": true, "payments": true, "security": true, "legal": true, "terms": true, "permalink": true,
+}
+
+var (
+	slugPattern   = regexp.MustCompile(`^[A-Za-z0-9.]{5,}$`)
+	digitsPattern = regexp.MustCompile(`^[0-9]+$`)
+)
+
+// sourceKind tells what the https address raw is on Facebook: a group, the
+// timeline of a page or a person, or nothing the crawler opens. These are the
+// only addresses opened with an account's session, whatever an editor typed:
+//
+//	/groups/<id or name>            a group
+//	/<name>                         a page or a person (their user name)
+//	/profile.php?id=<number>        a person or a page without a user name
+//	/people/<name>/<number>, /p/<name-number>
+func sourceKind(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" {
-		return false
+		return sourceNone
 	}
 	host := strings.ToLower(u.Hostname())
-	return (host == "facebook.com" || host == "www.facebook.com" || host == "m.facebook.com" || host == "web.facebook.com") &&
-		strings.HasPrefix(u.Path, "/groups/") && len(u.Path) > len("/groups/")
+	if host != "facebook.com" && host != "www.facebook.com" && host != "m.facebook.com" && host != "web.facebook.com" {
+		return sourceNone
+	}
+	if strings.HasPrefix(u.Path, "/groups/") && len(u.Path) > len("/groups/") {
+		return sourceGroup
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	query := u.Query()
+	switch {
+	case len(parts) == 1 && parts[0] == "profile.php":
+		if len(query) == 1 && digitsPattern.MatchString(query.Get("id")) {
+			return sourceTimeline
+		}
+	case u.RawQuery != "":
+		// A page or profile address carries no query: anything else is some other screen.
+	case len(parts) == 1 && slugPattern.MatchString(parts[0]) && !reservedPaths[strings.ToLower(parts[0])] && !strings.HasSuffix(strings.ToLower(parts[0]), ".php"):
+		return sourceTimeline
+	case len(parts) == 3 && parts[0] == "people" && digitsPattern.MatchString(parts[2]):
+		return sourceTimeline
+	case len(parts) == 2 && parts[0] == "p" && parts[1] != "":
+		return sourceTimeline
+	}
+	return sourceNone
 }
+
+// IsSourceURL reports whether raw is an address the crawler reads: a Facebook
+// group, page or profile (see sourceKind).
+func IsSourceURL(raw string) bool { return sourceKind(raw) != sourceNone }
 
 // postedToday keeps the posts written on the same day as now, in Vietnam time
 // (the app's "today"). Older posts in the feed are not stored: a crawl only
@@ -333,19 +389,43 @@ func store(ctx context.Context, q *sqlc.Queries, t sqlc.ListCrawlTargetsRow, it 
 	return true, nil
 }
 
-// feedURL is the group's feed with the newest posts first.
-func feedURL(groupURL string) string {
+// feedURL is the address opened to read a channel: a group's feed with the
+// newest posts first; a page's or a person's timeline as it is.
+func feedURL(channelURL string) string {
+	if sourceKind(channelURL) != sourceGroup {
+		return channelURL
+	}
 	sep := "?"
-	if strings.Contains(groupURL, "?") {
+	if strings.Contains(channelURL, "?") {
 		sep = "&"
 	}
-	return groupURL + sep + "sorting_setting=CHRONOLOGICAL"
+	return channelURL + sep + "sorting_setting=CHRONOLOGICAL"
 }
 
-// postURL is the address of a post of a group.
-func postURL(groupURL, externalID string) string {
-	base, _, _ := strings.Cut(groupURL, "?")
-	return strings.TrimRight(base, "/") + "/posts/" + externalID + "/"
+// postURL is the address of a post of a channel: under the group, or under the
+// page's or person's user name or number.
+func postURL(channelURL, externalID string) string {
+	base, _, _ := strings.Cut(channelURL, "?")
+	base = strings.TrimRight(base, "/")
+	if sourceKind(channelURL) != sourceTimeline {
+		return base + "/posts/" + externalID + "/"
+	}
+	u, err := url.Parse(channelURL)
+	if err != nil {
+		return base + "/posts/" + externalID + "/"
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	owner := parts[0]
+	switch {
+	case parts[0] == "profile.php":
+		owner = u.Query().Get("id")
+	case parts[0] == "people":
+		owner = parts[2]
+	case parts[0] == "p":
+		// "/p/Some-Name-1000123": the number after the last dash is the owner.
+		owner = parts[1][strings.LastIndex(parts[1], "-")+1:]
+	}
+	return "https://www.facebook.com/" + owner + "/posts/" + externalID + "/"
 }
 
 // TitleLength is the most characters of a crawled post's first line kept as its title.
