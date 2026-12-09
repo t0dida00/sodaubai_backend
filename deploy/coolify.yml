@@ -17,14 +17,14 @@ services:
     exclude_from_hc: true
     command: ["/app/migrate"]
     environment:
-      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL to the Coolify database's internal Postgres URL}
+      DATABASE_URL: ${DATABASE_URL:?}
 
   api:
     image: ghcr.io/t0dida00/sodaubai_backend:latest
     pull_policy: always
     restart: unless-stopped
     environment:
-      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL to the Coolify database's internal Postgres URL}
+      DATABASE_URL: ${DATABASE_URL:?}
       INTERNAL_TOKEN: ${SERVICE_PASSWORD_64_INTERNAL}
       # The site's public address, for the links in Telegram notifications.
       ADMIN_BASE_URL: ${SITE_URL:-}
