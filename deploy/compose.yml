@@ -54,6 +54,8 @@ services:
     environment:
       BACKEND_URL: http://api:8080
       INTERNAL_TOKEN: ${INTERNAL_TOKEN}
+      # The header the visitor's address is read from; empty: X-Forwarded-For, as set by Caddy.
+      CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-}
     depends_on:
       - api
 

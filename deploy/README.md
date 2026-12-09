@@ -36,6 +36,12 @@ Nightly database backup at 03:00, kept 7 days in `~/backups`:
 (crontab -l 2>/dev/null; echo "0 3 * * * $HOME/sodaubai/backup.sh") | crontab -
 ```
 
+## Behind Cloudflare
+
+1. Add the domain's A record pointing at the server with the proxy **off** (grey cloud, "DNS only") and start the stack: Caddy needs to be reached directly once to get its certificate.
+2. Once `https://<DOMAIN>` works, turn the proxy on (orange cloud) and set SSL/TLS → **Full (strict)**. "Flexible" makes a redirect loop.
+3. Set `CLIENT_IP_HEADER=cf-connecting-ip` in `.env` and run `docker compose up -d`. Without it every visitor looks like Cloudflare, and the rate limits and login throttling hit everyone at once.
+
 ## Updating
 
 After a push to `main` and a green "image" workflow in both repositories:
