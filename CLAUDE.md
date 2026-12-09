@@ -185,3 +185,7 @@ A media item has two addresses: `src` (the source's own, used first by the pages
 - `*_test.go` next to the code. Database tests use `dbtest.New(t)`: a fresh migrated database per test, skipped without `TEST_DATABASE_URL` (so always run through `make test`).
 - Outside services are faked: `httptest` servers for Jev, Hugging Face and media sources; a `Browser` fake for Chrome. Tests never reach Facebook or an AI service.
 - `internal/api/api_test.go` is the contract test against `testdata/golden`.
+
+## Deployment
+
+`deploy/` holds the production setup for one server (see `deploy/README.md`): `compose.yml` (Caddy for HTTPS → the Next.js app → this API → PostgreSQL; a one-shot `migrate` service runs before the API), `Caddyfile`, `.env.example` and `backup.sh` (nightly `pg_dump`). `Dockerfile` builds the API with `migrate` and `editor`; `.github/workflows/image.yml` pushes it to `ghcr.io/t0dida00/sodaubai_backend` on every push to `main`, and the server only pulls. The image has no Chrome: the crawler runs on a desktop machine against the server's database through an SSH tunnel, so `CRAWLER_ENABLED` stays off there.

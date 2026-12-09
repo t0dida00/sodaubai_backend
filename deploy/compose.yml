@@ -1,0 +1,79 @@
+# Production: the whole site on one server. Settings come from .env next to
+# this file (copy .env.example). See README.md in this folder.
+#
+#   visitor → caddy (80/443, HTTPS) → web (Next.js) → api (Go) → postgres
+#
+# Only caddy is reachable from the internet. Postgres also listens on the
+# server's own 127.0.0.1, for backups and for the crawler's SSH tunnel.
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sodaubai
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: sodaubai
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sodaubai"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  # Applies pending migrations, then exits; the API waits for it.
+  migrate:
+    image: ${API_IMAGE:-ghcr.io/t0dida00/sodaubai_backend:latest}
+    command: ["/app/migrate"]
+    environment:
+      DATABASE_URL: &database-url postgres://sodaubai:${POSTGRES_PASSWORD}@postgres:5432/sodaubai?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    image: ${API_IMAGE:-ghcr.io/t0dida00/sodaubai_backend:latest}
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: *database-url
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?set INTERNAL_TOKEN in .env}
+      ADMIN_BASE_URL: https://${DOMAIN}
+      TYPESAFE_API_KEY: ${TYPESAFE_API_KEY:-}
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes:
+      - media:/data/media
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    image: ${WEB_IMAGE:-ghcr.io/t0dida00/sodaubai:latest}
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: http://api:8080
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN}
+    depends_on:
+      - api
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - web
+
+volumes:
+  postgres-data:
+  media:
+  caddy-data:
+  caddy-config:

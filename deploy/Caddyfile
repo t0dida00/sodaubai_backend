@@ -1,0 +1,6 @@
+# HTTPS for the site: Caddy gets and renews the certificate by itself.
+# It sets X-Forwarded-For to the visitor's address, which the app reads.
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy web:3000
+}
