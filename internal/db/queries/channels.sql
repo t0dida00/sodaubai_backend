@@ -3,7 +3,7 @@
 -- name: ListChannels :many
 -- Every group, active first then largest, with its post counts by state and
 -- the crawler account assigned to it (if any).
-SELECT g.id, g.platform, g.external_id, g.name, g.url, g.logo, g.members, g.active,
+SELECT g.id, g.platform, g.external_id, g.name, g.url, g.logo, g.logo_stored_key, g.members, g.active,
        (extract(epoch FROM g.crawl_interval) / 60)::integer AS crawl_interval_minutes,
        g.last_crawled_at, g.created_at, (g.crawl_requested_at IS NOT NULL)::boolean AS crawl_requested,
        b.id AS bot_id, b.label AS bot_label, b.status AS bot_status,

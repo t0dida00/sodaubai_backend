@@ -129,7 +129,36 @@ func (s *Service) RunOnce(ctx context.Context) (Result, error) {
 		}
 		res.Stored++
 	}
+	logos, err := q.ListChannelLogosToStore(ctx, sqlc.ListChannelLogosToStoreParams{MaxAttempts: MaxAttempts, MaxItems: BatchSize})
+	if err != nil {
+		return res, err
+	}
+	for _, c := range logos {
+		if ctx.Err() != nil {
+			return res, ctx.Err()
+		}
+		key, err := s.fetch(ctx, deref(c.Logo), "image")
+		if err != nil {
+			res.Failed++
+			s.logger.WarnContext(ctx, "channel logo not stored", "channel", c.ID, "err", err)
+			if err := q.FailChannelLogoStore(ctx, sqlc.FailChannelLogoStoreParams{ID: c.ID, LogoError: ptr(err.Error())}); err != nil {
+				return res, err
+			}
+			continue
+		}
+		if err := q.SetChannelLogoStored(ctx, sqlc.SetChannelLogoStoredParams{ID: c.ID, StoredKey: &key}); err != nil {
+			return res, err
+		}
+		res.Stored++
+	}
 	return res, nil
+}
+
+func deref(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
 }
 
 // fetch downloads one file of the given kind ("image" or "video") into the
@@ -215,12 +244,17 @@ func (s *Service) Sweep(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	used, err := sqlc.New(s.pool).ListStoredMediaKeys(ctx)
+	q := sqlc.New(s.pool)
+	used, err := q.ListStoredMediaKeys(ctx)
 	if err != nil {
 		return 0, err
 	}
-	keep := make(map[string]bool, len(used))
-	for _, k := range used {
+	logos, err := q.ListStoredChannelLogoKeys(ctx)
+	if err != nil {
+		return 0, err
+	}
+	keep := make(map[string]bool, len(used)+len(logos))
+	for _, k := range append(used, logos...) {
 		if k != nil {
 			keep[*k] = true
 		}

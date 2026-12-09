@@ -23,8 +23,11 @@ type TrackedGroup struct {
 	// URL is the group's page on the social network.
 	URL string `json:"url"`
 	// Logo is nil when the UI should draw initials.
-	Logo    *string `json:"logo"`
-	Members int     `json:"members"`
+	Logo *string `json:"logo"`
+	// FallbackLogo is our own copy of the avatar, used when Logo's address
+	// stops working; absent until the copy exists.
+	FallbackLogo string `json:"fallbackLogo,omitempty"`
+	Members      int    `json:"members"`
 	// PostCount is the number of published posts from this group.
 	PostCount int `json:"postCount"`
 }
@@ -70,7 +73,10 @@ func (s *Service) Meta(ctx context.Context) (MetaResponse, error) {
 	}
 	groups := make([]TrackedGroup, len(rows))
 	for i, r := range rows {
-		groups[i] = TrackedGroup{ID: r.ID, Name: r.Name, URL: r.Url, Logo: r.Logo, Members: int(r.Members), PostCount: int(r.PostCount)}
+		groups[i] = TrackedGroup{
+			ID: r.ID, Name: r.Name, URL: r.Url, Logo: r.Logo, FallbackLogo: post.StoredURL(r.LogoStoredKey),
+			Members: int(r.Members), PostCount: int(r.PostCount),
+		}
 	}
 
 	lastUpdated := s.now()

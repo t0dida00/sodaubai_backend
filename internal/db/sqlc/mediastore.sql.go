@@ -9,6 +9,20 @@ import (
 	"context"
 )
 
+const failChannelLogoStore = `-- name: FailChannelLogoStore :exec
+UPDATE tracked_groups SET logo_attempts = logo_attempts + 1, logo_error = $1 WHERE id = $2
+`
+
+type FailChannelLogoStoreParams struct {
+	LogoError *string
+	ID        string
+}
+
+func (q *Queries) FailChannelLogoStore(ctx context.Context, arg FailChannelLogoStoreParams) error {
+	_, err := q.db.Exec(ctx, failChannelLogoStore, arg.LogoError, arg.ID)
+	return err
+}
+
 const failMediaStore = `-- name: FailMediaStore :exec
 UPDATE media
 SET store_attempts = store_attempts + 1, store_error = $1
@@ -27,22 +41,67 @@ func (q *Queries) FailMediaStore(ctx context.Context, arg FailMediaStoreParams) 
 }
 
 const isStoredMediaServable = `-- name: IsStoredMediaServable :one
-SELECT EXISTS (
+SELECT (EXISTS (
     SELECT 1
     FROM media m
     JOIN posts p ON p.id = m.post_id
     WHERE (m.stored_key = $1::text OR m.stored_poster_key = $1::text)
       AND p.state <> 'removed'
-)
+) OR EXISTS (
+    SELECT 1 FROM tracked_groups g WHERE g.logo_stored_key = $1::text
+))::boolean
 `
 
-// Whether a stored file may be served: it belongs to a post that was not
-// taken down ("Gỡ bài" also takes its stored media offline).
+// Whether a stored file may be served: media of a post that was not taken
+// down ("Gỡ bài" also takes its stored media offline), or a channel's avatar
+// (public like the channel itself, on /meta).
 func (q *Queries) IsStoredMediaServable(ctx context.Context, key string) (bool, error) {
 	row := q.db.QueryRow(ctx, isStoredMediaServable, key)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const listChannelLogosToStore = `-- name: ListChannelLogosToStore :many
+SELECT id, logo
+FROM tracked_groups
+WHERE logo IS NOT NULL AND logo LIKE 'https://%'
+  AND logo_stored_key IS NULL
+  AND logo_attempts < $1::int
+ORDER BY id
+LIMIT $2
+`
+
+type ListChannelLogosToStoreParams struct {
+	MaxAttempts int32
+	MaxItems    int32
+}
+
+type ListChannelLogosToStoreRow struct {
+	ID   string
+	Logo *string
+}
+
+// Channel avatars not copied yet; the ones that failed max_attempts times are
+// left alone.
+func (q *Queries) ListChannelLogosToStore(ctx context.Context, arg ListChannelLogosToStoreParams) ([]ListChannelLogosToStoreRow, error) {
+	rows, err := q.db.Query(ctx, listChannelLogosToStore, arg.MaxAttempts, arg.MaxItems)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListChannelLogosToStoreRow{}
+	for rows.Next() {
+		var i ListChannelLogosToStoreRow
+		if err := rows.Scan(&i.ID, &i.Logo); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listMediaToStore = `-- name: ListMediaToStore :many
@@ -101,6 +160,30 @@ func (q *Queries) ListMediaToStore(ctx context.Context, arg ListMediaToStorePara
 	return items, nil
 }
 
+const listStoredChannelLogoKeys = `-- name: ListStoredChannelLogoKeys :many
+SELECT logo_stored_key AS key FROM tracked_groups WHERE logo_stored_key IS NOT NULL
+`
+
+func (q *Queries) ListStoredChannelLogoKeys(ctx context.Context) ([]*string, error) {
+	rows, err := q.db.Query(ctx, listStoredChannelLogoKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []*string{}
+	for rows.Next() {
+		var key *string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		items = append(items, key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStoredMediaKeys = `-- name: ListStoredMediaKeys :many
 SELECT stored_key AS key FROM media WHERE stored_key IS NOT NULL
 UNION
@@ -126,6 +209,20 @@ func (q *Queries) ListStoredMediaKeys(ctx context.Context) ([]*string, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const setChannelLogoStored = `-- name: SetChannelLogoStored :exec
+UPDATE tracked_groups SET logo_stored_key = $1, logo_error = NULL WHERE id = $2
+`
+
+type SetChannelLogoStoredParams struct {
+	StoredKey *string
+	ID        string
+}
+
+func (q *Queries) SetChannelLogoStored(ctx context.Context, arg SetChannelLogoStoredParams) error {
+	_, err := q.db.Exec(ctx, setChannelLogoStored, arg.StoredKey, arg.ID)
+	return err
 }
 
 const setMediaStored = `-- name: SetMediaStored :exec

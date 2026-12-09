@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"dramadar-backend/internal/db/dbtest"
+	"dramadar-backend/internal/db/sqlc"
 	"dramadar-backend/internal/httpx"
 )
 
@@ -233,5 +234,51 @@ func TestIsSourceURL(t *testing.T) {
 		if got := IsSourceURL(raw); got != want {
 			t.Errorf("IsSourceURL(%q) = %v, want %v", raw, got, want)
 		}
+	}
+}
+
+func TestStoresChannelLogosAndServesThem(t *testing.T) {
+	pool, svc, dir, srv := setup(t)
+	ctx := context.Background()
+	exec(t, pool, `UPDATE tracked_groups SET logo = $1 WHERE id = 'g'`, srv.URL+"/photo.jpg")
+	// A channel whose avatar cannot be fetched is given up after MaxAttempts
+	exec(t, pool, `INSERT INTO tracked_groups (id, name, url, logo) VALUES ('h', 'Nhóm H', 'https://example.com/h', $1)`, srv.URL+"/missing.jpg")
+
+	res, err := svc.RunOnce(ctx)
+	if err != nil || res != (Result{Stored: 1, Failed: 1}) {
+		t.Fatalf("RunOnce = %+v, %v; want 1 stored and 1 failed", res, err)
+	}
+	var key *string
+	var attempts int
+	if err := pool.QueryRow(ctx, `SELECT logo_stored_key, logo_attempts FROM tracked_groups WHERE id = 'g'`).Scan(&key, &attempts); err != nil {
+		t.Fatal(err)
+	}
+	if key == nil || !ValidKey(*key) || !strings.HasSuffix(*key, ".jpg") || attempts != 0 {
+		t.Fatalf("logo key = %v, attempts %d", key, attempts)
+	}
+	// The copy is served like a post's media, and the sweep keeps it
+	if rec := get(t, svc, *key); rec.Code != http.StatusOK {
+		t.Errorf("GET logo = %d", rec.Code)
+	}
+	if n, err := svc.Sweep(ctx); err != nil || n != 0 {
+		t.Errorf("sweep deleted %d files, %v; want none", n, err)
+	}
+	if files, _ := dir.Keys(ctx); len(files) != 1 {
+		t.Errorf("files = %v, want 1", files)
+	}
+
+	// Nothing is downloaded twice; a new address (as the crawler records it) starts again
+	if res, err := svc.RunOnce(ctx); err != nil || res != (Result{Failed: 1}) {
+		t.Errorf("second RunOnce = %+v, %v; want only the failing one", res, err)
+	}
+	next := srv.URL + "/poster.jpg"
+	if err := sqlc.New(pool).SetChannelLogo(ctx, sqlc.SetChannelLogoParams{ID: "g", Logo: &next}); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT logo_stored_key FROM tracked_groups WHERE id = 'g'`).Scan(&key); err != nil || key != nil {
+		t.Errorf("a new address keeps the old copy: %v, %v", key, err)
+	}
+	if res, err := svc.RunOnce(ctx); err != nil || res.Stored != 1 {
+		t.Errorf("after the new address = %+v, %v; want it stored again", res, err)
 	}
 }

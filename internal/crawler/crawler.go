@@ -262,6 +262,13 @@ func (s *Service) crawl(ctx context.Context, q *sqlc.Queries, t sqlc.ListCrawlTa
 		return 0, nil, stopError{status: sqlc.BotStatusError, message: loggedOutMessage}
 	}
 
+	// The channel's avatar, when the page showed one: only an address on the platform's media servers
+	if mediastore.IsSourceURL(page.Logo) {
+		if err := q.SetChannelLogo(ctx, sqlc.SetChannelLogoParams{ID: t.ID, Logo: &page.Logo}); err != nil {
+			return 0, nil, err
+		}
+	}
+
 	items := postedToday(Extract(page.Payloads), s.now())
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		qtx := q.WithTx(tx)

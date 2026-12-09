@@ -27,12 +27,14 @@ import (
 
 // Channel is a tracked group as shown in the admin list.
 type Channel struct {
-	ID                   string     `json:"id"`
-	Platform             string     `json:"platform"`
-	ExternalID           *string    `json:"externalId"`
-	Name                 string     `json:"name"`
-	URL                  string     `json:"url"`
-	Logo                 *string    `json:"logo"`
+	ID         string  `json:"id"`
+	Platform   string  `json:"platform"`
+	ExternalID *string `json:"externalId"`
+	Name       string  `json:"name"`
+	URL        string  `json:"url"`
+	Logo       *string `json:"logo"`
+	// FallbackLogo is our own copy of the avatar, used when Logo's address stops working.
+	FallbackLogo         string     `json:"fallbackLogo,omitempty"`
 	Members              int        `json:"members"`
 	Active               bool       `json:"active"`
 	CrawlIntervalMinutes int        `json:"crawlIntervalMinutes"`
@@ -155,7 +157,7 @@ func (s *Service) List(ctx context.Context) ([]Channel, error) {
 			last = &t
 		}
 		out[i] = Channel{
-			ID: r.ID, Platform: r.Platform, ExternalID: r.ExternalID, Name: r.Name, URL: r.Url, Logo: r.Logo,
+			ID: r.ID, Platform: r.Platform, ExternalID: r.ExternalID, Name: r.Name, URL: r.Url, Logo: r.Logo, FallbackLogo: post.StoredURL(r.LogoStoredKey),
 			Members: int(r.Members), Active: r.Active, CrawlIntervalMinutes: int(r.CrawlIntervalMinutes),
 			LastCrawledAt: last, CreatedAt: post.InVietnam(r.CreatedAt),
 			Posts: Counts{Draft: int(r.DraftCount), Published: int(r.PublishedCount), Total: int(r.PostCount)},

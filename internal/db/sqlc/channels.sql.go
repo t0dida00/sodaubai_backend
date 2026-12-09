@@ -86,7 +86,7 @@ func (q *Queries) CreateChannel(ctx context.Context, arg CreateChannelParams) er
 
 const listChannels = `-- name: ListChannels :many
 
-SELECT g.id, g.platform, g.external_id, g.name, g.url, g.logo, g.members, g.active,
+SELECT g.id, g.platform, g.external_id, g.name, g.url, g.logo, g.logo_stored_key, g.members, g.active,
        (extract(epoch FROM g.crawl_interval) / 60)::integer AS crawl_interval_minutes,
        g.last_crawled_at, g.created_at, (g.crawl_requested_at IS NOT NULL)::boolean AS crawl_requested,
        b.id AS bot_id, b.label AS bot_label, b.status AS bot_status,
@@ -107,6 +107,7 @@ type ListChannelsRow struct {
 	Name                 string
 	Url                  string
 	Logo                 *string
+	LogoStoredKey        *string
 	Members              int32
 	Active               bool
 	CrawlIntervalMinutes int32
@@ -140,6 +141,7 @@ func (q *Queries) ListChannels(ctx context.Context) ([]ListChannelsRow, error) {
 			&i.Name,
 			&i.Url,
 			&i.Logo,
+			&i.LogoStoredKey,
 			&i.Members,
 			&i.Active,
 			&i.CrawlIntervalMinutes,

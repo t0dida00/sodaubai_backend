@@ -289,6 +289,27 @@ func (q *Queries) RequestCrawl(ctx context.Context, id string) error {
 	return err
 }
 
+const setChannelLogo = `-- name: SetChannelLogo :exec
+UPDATE tracked_groups
+SET logo = $1,
+    logo_stored_key = CASE WHEN logo IS DISTINCT FROM $1::text THEN NULL ELSE logo_stored_key END,
+    logo_attempts = CASE WHEN logo IS DISTINCT FROM $1::text THEN 0 ELSE logo_attempts END,
+    logo_error = CASE WHEN logo IS DISTINCT FROM $1::text THEN NULL ELSE logo_error END
+WHERE id = $2
+`
+
+type SetChannelLogoParams struct {
+	Logo *string
+	ID   string
+}
+
+// The avatar the crawler read from the channel's page. A new address clears
+// the stored copy, so the media store fetches the new one.
+func (q *Queries) SetChannelLogo(ctx context.Context, arg SetChannelLogoParams) error {
+	_, err := q.db.Exec(ctx, setChannelLogo, arg.Logo, arg.ID)
+	return err
+}
+
 const stopBot = `-- name: StopBot :exec
 UPDATE bot_accounts
 SET status = $1, status_message = $2, status_changed_at = now(), updated_at = now()

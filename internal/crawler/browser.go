@@ -31,6 +31,8 @@ type Page struct {
 	State PageState
 	// Payloads are the JSON documents the page loaded (see Extract).
 	Payloads []string
+	// Logo is the channel's avatar at the platform, "" when none was found.
+	Logo string
 }
 
 // Fetcher reads a group's feed with the session kept in profileDir.
@@ -179,8 +181,29 @@ func (c Chrome) Fetch(ctx context.Context, profileDir, url string) (Page, error)
 		}
 		collect()
 	}
-	return Page{State: PageOK, Payloads: append(embedded, payloads...)}, nil
+	// The avatar of the group, page or profile; a missing one is not a failure
+	logo, err := chromedp.Run(tab, chromedp.Evaluate[string](avatarScript))
+	if err != nil {
+		logo = ""
+	}
+	return Page{State: PageOK, Payloads: append(embedded, payloads...), Logo: logo}, nil
 }
+
+// avatarScript reads the channel's avatar from the page: the first square
+// image of the platform's media servers in the header, which is the group's,
+// page's or person's own picture. "" when the page shows none.
+const avatarScript = `(() => {
+  const header = document.querySelector('[role="main"]') || document.body;
+  for (const img of header.querySelectorAll("image, img")) {
+    const src = img.getAttribute("xlink:href") || img.currentSrc || img.src || "";
+    if (!/^https:\/\/[^/]*fbcdn\.net\//.test(src)) continue;
+    const box = img.getBoundingClientRect();
+    if (box.width < 32 || box.height < 32) continue;
+    if (Math.abs(box.width - box.height) > 4) continue;
+    return src;
+  }
+  return "";
+})()`
 
 // ErrLoginNotFinished: the login window was closed, or the wait ended, before the account was logged in.
 var ErrLoginNotFinished = errors.New("login not finished")

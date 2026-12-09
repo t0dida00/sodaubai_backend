@@ -61,7 +61,7 @@ func (q *Queries) LastCrawledAt(ctx context.Context) (*time.Time, error) {
 }
 
 const listGroupsWithPostCounts = `-- name: ListGroupsWithPostCounts :many
-SELECT g.id, g.name, g.url, g.logo, g.members,
+SELECT g.id, g.name, g.url, g.logo, g.logo_stored_key, g.members,
        count(p.id) AS post_count
 FROM tracked_groups g
 LEFT JOIN posts p ON p.group_id = g.id AND p.state = 'published'
@@ -71,12 +71,13 @@ ORDER BY g.members DESC, g.id
 `
 
 type ListGroupsWithPostCountsRow struct {
-	ID        string
-	Name      string
-	Url       string
-	Logo      *string
-	Members   int32
-	PostCount int64
+	ID            string
+	Name          string
+	Url           string
+	Logo          *string
+	LogoStoredKey *string
+	Members       int32
+	PostCount     int64
 }
 
 // Tracked groups with their number of published posts, largest groups first.
@@ -94,6 +95,7 @@ func (q *Queries) ListGroupsWithPostCounts(ctx context.Context) ([]ListGroupsWit
 			&i.Name,
 			&i.Url,
 			&i.Logo,
+			&i.LogoStoredKey,
 			&i.Members,
 			&i.PostCount,
 		); err != nil {

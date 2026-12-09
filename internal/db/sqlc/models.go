@@ -297,6 +297,9 @@ type TrackedGroup struct {
 	CreatedAt        time.Time
 	BotAccountID     *int64
 	CrawlRequestedAt *time.Time
+	LogoStoredKey    *string
+	LogoAttempts     int32
+	LogoError        *string
 }
 
 type VerifiedLink struct {

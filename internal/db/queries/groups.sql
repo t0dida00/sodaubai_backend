@@ -1,6 +1,6 @@
 -- name: ListGroupsWithPostCounts :many
 -- Tracked groups with their number of published posts, largest groups first.
-SELECT g.id, g.name, g.url, g.logo, g.members,
+SELECT g.id, g.name, g.url, g.logo, g.logo_stored_key, g.members,
        count(p.id) AS post_count
 FROM tracked_groups g
 LEFT JOIN posts p ON p.group_id = g.id AND p.state = 'published'

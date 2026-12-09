@@ -74,7 +74,7 @@ internal/
 ├─ alerts/       # every 5 min: channels failing 3 crawls in a row, relevant drafts about to expire → notify
 │
 │  # ingestion
-├─ crawler/      # Facebook group, page or profile feed → drafts; schedule, "Quét ngay" queue, bot login
+├─ crawler/      # Facebook group, page or profile feed → drafts (and the channel's avatar); schedule, "Quét ngay" queue, bot login
 ├─ classifier/   # relevance label of new drafts, with jev/
 ├─ analysis/     # duplicates, topics, location, participants of new drafts, with hf/
 └─ seed/         # loads mock data (cmd/seed and tests)
@@ -129,6 +129,7 @@ A crawled post is **one row** in `posts` (no separate raw table since `00009_mer
 A media item has two addresses: `src` (the source's own, used first by the pages) and `fallbackSrc` / `fallbackPoster` (our copy, used when the source's address no longer works; left out until the copy exists).
 
 - **Only published posts get a copy** (decided 2026-12-08): drafts and rejected posts never do; a post's media is copied within about 30 seconds of its publication.
+- **Channel avatars** (added 2026-12-09): each crawl reads the group's, page's or profile's picture from the page (`avatarScript` in `internal/crawler/browser.go`: the first square image of at least 32px on `fbcdn.net` in the header) and stores its address in `tracked_groups.logo` (`SetChannelLogo`; a new address clears the copy). The media store copies it like a post's media (`logo_stored_key`, `logo_attempts`, `logo_error`; migration `00023_channel_logo_store`), the sweep keeps those files, and `/media/{key}` serves them (a channel is public, so there is no "removed" rule). The APIs answer `logo` (the platform's address) and `fallbackLogo` (our copy), which the frontend's `GroupLogo` uses through `SourceImage`.
 - Downloads are plain HTTPS requests **without any account or cookie**, only from the platforms' media hosts (`SourceHosts`, also checked on redirects), image/video content types only, size-limited, 3 tries (`media.store_attempts`, `store_error`).
 - Files go to `MEDIA_DIR` (default `data/media`) under a random name (`media.stored_key`). `Store` is the interface an S3/R2 bucket would implement; **only the local folder (`Dir`) exists**.
 - `GET /media/{key}` serves a file only while a post that is **not taken down** points at it. `MEDIA_PUBLIC_URL` (default `/api/media`, the frontend's proxy) is the base of the fallback addresses.

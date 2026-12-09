@@ -183,7 +183,7 @@ Source of truth for the data types: `../dramarada/src/types/post.ts`. The backen
 | `GET /api/v1/posts/:id/related` | — | `Post[]` (up to 4), or 404 `{ error }` |
 | `POST /api/v1/posts/:id/view` | — | 204: one view of a published post, counted for its day (post and day only; a repeat by the same visitor within 30 minutes is not counted; anything else is ignored). The admin dashboard ranks the posts' subjects by these views (`hotKeywords`) |
 | `GET /api/v1/posts/ids` | — | `string[]`: every published post id (prerendering, sitemap) |
-| `GET /api/v1/meta` | — | `MetaResponse` `{ lastUpdated, groupsFollowed, groups }` |
+| `GET /api/v1/meta` | — | `MetaResponse` `{ lastUpdated, groupsFollowed, groups }`; a group carries `logo` (its avatar at the platform, read by the crawler) and `fallbackLogo` (our stored copy, used when that address stops working) |
 
 ### Takedowns, keywords and notifications
 

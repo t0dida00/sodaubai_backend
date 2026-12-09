@@ -81,3 +81,13 @@ SELECT id, summary, url, relevance, (relevance_checked_at IS NOT NULL)::boolean 
 FROM posts
 WHERE id = ANY(sqlc.arg(ids)::text[])
 ORDER BY posted_at DESC, seq;
+
+-- name: SetChannelLogo :exec
+-- The avatar the crawler read from the channel's page. A new address clears
+-- the stored copy, so the media store fetches the new one.
+UPDATE tracked_groups
+SET logo = sqlc.arg(logo),
+    logo_stored_key = CASE WHEN logo IS DISTINCT FROM sqlc.arg(logo)::text THEN NULL ELSE logo_stored_key END,
+    logo_attempts = CASE WHEN logo IS DISTINCT FROM sqlc.arg(logo)::text THEN 0 ELSE logo_attempts END,
+    logo_error = CASE WHEN logo IS DISTINCT FROM sqlc.arg(logo)::text THEN NULL ELSE logo_error END
+WHERE id = sqlc.arg(id);
