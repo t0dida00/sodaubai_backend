@@ -7,7 +7,7 @@
 -- picks one channel whatever its schedule.
 --
 -- The schedule: each day (Vietnam time) the first crawl is at start_hour, then
--- one every crawl_interval counted from that hour (07:00, 08:00, ... for one
+-- one every crawl_interval counted from that hour (05:00, 06:00, ... for one
 -- hour), until midnight. A channel is due when it was not crawled since the
 -- latest of those times; before start_hour nothing is due. "at" is the
 -- current time.

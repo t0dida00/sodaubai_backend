@@ -11,9 +11,9 @@ const ScheduleEvery = time.Minute
 
 // ScheduleStartHour is the hour (Vietnam time) of each day's first scheduled
 // crawl. A channel is then crawled every crawl interval counted from that hour
-// (07:00, 08:00, ... for the default of one hour) until midnight; between
+// (05:00, 06:00, ... for the default of one hour) until midnight; between
 // midnight and this hour only crawls asked for with "Crawl now" run.
-const ScheduleStartHour = 7
+const ScheduleStartHour = 5
 
 // Loop crawls on a schedule until ctx is done: every interval it makes one
 // pass (RunOnce) over the channels that are due, each at its own crawl

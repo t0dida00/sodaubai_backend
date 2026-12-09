@@ -529,9 +529,9 @@ func TestCrawlingAgainFillsAMissingAuthor(t *testing.T) {
 	}
 }
 
-// The schedule starts at 07:00 Vietnam time every day and then follows the
+// The schedule starts at 05:00 Vietnam time every day and then follows the
 // channel's own interval, counted from that hour.
-func TestScheduleStartsAtSevenAndFollowsTheInterval(t *testing.T) {
+func TestScheduleStartsAtFiveAndFollowsTheInterval(t *testing.T) {
 	pool, ctx := setup(t)
 	vn := time.FixedZone("ICT", 7*3600)
 	at := func(h, m int) time.Time { return time.Date(2026, 12, 8, h, m, 0, 0, vn) }
@@ -567,19 +567,19 @@ func TestScheduleStartsAtSevenAndFollowsTheInterval(t *testing.T) {
 	}
 
 	// nhom-a: every hour (the default), never crawled. nhom-b: every 30 minutes, crawled yesterday evening.
-	yesterday := at(7, 0).Add(-10 * time.Hour)
+	yesterday := at(5, 0).Add(-10 * time.Hour)
 	set("nhom-a", nil, 60)
 	set("nhom-b", &yesterday, 30)
-	check("before 07:00 nothing is due, not even a channel never crawled", at(6, 59))
-	check("at 07:00 the day's first crawl", at(7, 0), "nhom-a", "nhom-b")
+	check("before 05:00 nothing is due, not even a channel never crawled", at(4, 59))
+	check("at 05:00 the day's first crawl", at(5, 0), "nhom-a", "nhom-b")
 
-	// Both crawled a little after 07:00
-	crawled := at(7, 2)
+	// Both crawled a little after 05:00
+	crawled := at(5, 2)
 	set("nhom-a", &crawled, 60)
 	set("nhom-b", &crawled, 30)
-	check("not again within the interval", at(7, 29))
-	check("the 30-minute channel at 07:30", at(7, 30), "nhom-b")
-	check("the hourly channel at 08:00, counted from 07:00 and not from when it ran", at(8, 0), "nhom-a", "nhom-b")
+	check("not again within the interval", at(5, 29))
+	check("the 30-minute channel at 05:30", at(5, 30), "nhom-b")
+	check("the hourly channel at 06:00, counted from 05:00 and not from when it ran", at(6, 0), "nhom-a", "nhom-b")
 
 	// A crawl asked for by an editor runs at any hour
 	if _, err := pool.Exec(ctx, `UPDATE tracked_groups SET crawl_requested_at = now() WHERE id = 'nhom-a'`); err != nil {
