@@ -212,7 +212,7 @@ func (s *Service) SetStatus(ctx context.Context, editor auth.Editor, id int64, u
 		}
 		// The post's history says a request about it was handled
 		details, _ := json.Marshal(map[string]string{"status": u.Status})
-		return q.InsertAudit(ctx, sqlc.InsertAuditParams{EditorID: editor.ID, Action: "takedown", PostID: postID, Details: details})
+		return q.InsertAudit(ctx, sqlc.InsertAuditParams{EditorID: &editor.ID, Action: "takedown", PostID: postID, Details: details})
 	})
 }
 

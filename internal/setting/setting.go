@@ -182,7 +182,7 @@ func (s *Service) SetTelegramToken(ctx context.Context, editor auth.Editor, toke
 			}
 		}
 		details, _ := json.Marshal(map[string]any{"fields": []string{TokenKey}})
-		return q.InsertAudit(ctx, sqlc.InsertAuditParams{EditorID: editor.ID, Action: "settings", Details: details})
+		return q.InsertAudit(ctx, sqlc.InsertAuditParams{EditorID: &editor.ID, Action: "settings", Details: details})
 	})
 }
 
@@ -226,7 +226,7 @@ func (s *Service) Update(ctx context.Context, editor auth.Editor, next Settings)
 		if err != nil {
 			return err
 		}
-		return q.InsertAudit(ctx, sqlc.InsertAuditParams{EditorID: editor.ID, Action: "settings", Details: details})
+		return q.InsertAudit(ctx, sqlc.InsertAuditParams{EditorID: &editor.ID, Action: "settings", Details: details})
 	})
 	if err != nil {
 		return Response{}, err

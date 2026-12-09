@@ -31,6 +31,7 @@ import (
 	"dramadar-backend/internal/searchlog"
 	"dramadar-backend/internal/setting"
 	"dramadar-backend/internal/takedown"
+	"dramadar-backend/internal/tgreview"
 )
 
 // Prefix is the versioned base path shared by every route.
@@ -64,6 +65,11 @@ type Deps struct {
 	Takedowns *takedown.Service
 	// Requests are the posts the public suggests.
 	Requests *postrequest.Service
+	// TelegramReview applies the presses on a draft's Telegram buttons; nil
+	// without TelegramWebhookSecret (no webhook route then).
+	TelegramReview *tgreview.Service
+	// TelegramWebhookSecret is the secret in the webhook's path.
+	TelegramWebhookSecret string
 	// Keywords counts the clicks on the keywords suggested on the home page.
 	Keywords *keyword.Service
 	// Views counts the views of the public post pages (the dashboard's hot keywords).
@@ -121,6 +127,7 @@ func (d *Deps) UseNotify(pool *pgxpool.Pool, n *notify.Service) {
 	d.Notify = n
 	d.Takedowns = takedown.NewService(pool, n)
 	d.Requests = postrequest.NewService(pool, n)
+	d.TelegramReview = tgreview.NewService(d.Review, n, d.Logger)
 }
 
 // NewHandler builds the root handler of the API.
@@ -150,6 +157,7 @@ func NewHandler(d Deps) http.Handler {
 	postrequest.Register(r, d.Requests, d.Auth, d.Logger)
 	monitor.Register(r, d.Monitor, d.Auth, d.Logger)
 	notify.Register(r, d.Notify, d.Auth, d.Logger)
+	tgreview.Register(r, d.TelegramReview, d.TelegramWebhookSecret, d.Logger)
 
 	return httpx.Chain(r,
 		httpx.Logging(d.Logger, r.Path(health.Path)),

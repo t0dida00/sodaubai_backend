@@ -69,6 +69,11 @@ type Config struct {
 	// (internal/notify); both are needed. The token is a secret: keep it in
 	// .env, never log it.
 	TelegramBotToken, TelegramChatID string
+	// TelegramWebhookSecret (env TELEGRAM_WEBHOOK_SECRET, at least 16
+	// characters) turns on the buttons under a draft's Telegram message: the
+	// bot posts presses to /telegram/<secret>, which only Telegram knows
+	// (setWebhook). Empty: no webhook route, no buttons.
+	TelegramWebhookSecret string
 	// AdminBaseURL is the public address of the frontend (env ADMIN_BASE_URL,
 	// e.g. https://dramadar.vn), used for the links in notifications; "" sends
 	// them without links.
@@ -151,6 +156,10 @@ func load(getenv func(string) string) (Config, error) {
 	cfg.HFToken = getenv("HF_TOKEN")
 	cfg.HFModel = getenv("HF_MODEL")
 	cfg.TelegramBotToken = getenv("TELEGRAM_BOT_TOKEN")
+	cfg.TelegramWebhookSecret = getenv("TELEGRAM_WEBHOOK_SECRET")
+	if cfg.TelegramWebhookSecret != "" && len(cfg.TelegramWebhookSecret) < 16 {
+		return Config{}, fmt.Errorf("TELEGRAM_WEBHOOK_SECRET must have at least 16 characters")
+	}
 	cfg.TelegramChatID = getenv("TELEGRAM_CHAT_ID")
 	cfg.AdminBaseURL = getenv("ADMIN_BASE_URL")
 	cfg.MediaDir = getenv("MEDIA_DIR")

@@ -43,9 +43,47 @@ type Telegram struct {
 	HTTP *http.Client
 }
 
+// Button is one button under a message; Data is what the bot gets back when
+// it is pressed (at most 64 bytes, Telegram's limit).
+type Button struct {
+	Text string `json:"text"`
+	Data string `json:"callback_data"`
+}
+
 // Send posts text to the chat (sendMessage). The text is Telegram HTML: plain
 // text must have &, < and > escaped (Once does it); <a href> makes a link.
 func (t Telegram) Send(ctx context.Context, text string) error {
+	return t.SendWith(ctx, text, nil)
+}
+
+// SendWith is Send with a row of buttons under the message (none when empty).
+func (t Telegram) SendWith(ctx context.Context, text string, buttons []Button) error {
+	body := map[string]any{"chat_id": t.ChatID, "text": text, "parse_mode": "HTML", "disable_web_page_preview": true}
+	if len(buttons) > 0 {
+		body["reply_markup"] = map[string]any{"inline_keyboard": [][]Button{buttons}}
+	}
+	return t.call(ctx, "sendMessage", body)
+}
+
+// Replace rewrites a message already sent (its text and its buttons), e.g. to
+// show what a button did and to take the buttons away.
+func (t Telegram) Replace(ctx context.Context, messageID int64, text string, buttons []Button) error {
+	body := map[string]any{"chat_id": t.ChatID, "message_id": messageID, "text": text, "parse_mode": "HTML", "disable_web_page_preview": true}
+	markup := map[string]any{"inline_keyboard": [][]Button{}}
+	if len(buttons) > 0 {
+		markup["inline_keyboard"] = [][]Button{buttons}
+	}
+	body["reply_markup"] = markup
+	return t.call(ctx, "editMessageText", body)
+}
+
+// Answer closes the spinner on a pressed button, with a short notice.
+func (t Telegram) Answer(ctx context.Context, callbackID, text string) error {
+	return t.call(ctx, "answerCallbackQuery", map[string]any{"callback_query_id": callbackID, "text": text})
+}
+
+// call posts body to one of the bot API's methods.
+func (t Telegram) call(ctx context.Context, method string, body map[string]any) error {
 	base, client := t.URL, t.HTTP
 	if base == "" {
 		base = TelegramURL
@@ -53,8 +91,8 @@ func (t Telegram) Send(ctx context.Context, text string) error {
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Second}
 	}
-	body, _ := json.Marshal(map[string]any{"chat_id": t.ChatID, "text": text, "parse_mode": "HTML", "disable_web_page_preview": true})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/bot"+t.Token+"/sendMessage", bytes.NewReader(body))
+	encoded, _ := json.Marshal(body)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/bot"+t.Token+"/"+method, bytes.NewReader(encoded))
 	if err != nil {
 		return err
 	}
@@ -100,19 +138,46 @@ type Service struct {
 	logger *slog.Logger
 	// send delivers a message with a configuration (Telegram; a fake in tests).
 	send func(ctx context.Context, cfg Config, text string) error
+	// withButtons sends a message carrying buttons; tests replace it too.
+	withButtons func(ctx context.Context, cfg Config, text string, buttons []Button) error
 }
 
 // NewService creates a Service sending through Telegram.
 func NewService(pool *pgxpool.Pool, config ConfigSource, logger *slog.Logger) *Service {
-	return &Service{pool: pool, config: config, logger: logger, send: func(ctx context.Context, cfg Config, text string) error {
-		return Telegram{Token: cfg.Token, ChatID: cfg.ChatID}.Send(ctx, text)
-	}}
+	return &Service{
+		pool: pool, config: config, logger: logger,
+		send: func(ctx context.Context, cfg Config, text string) error {
+			return Telegram{Token: cfg.Token, ChatID: cfg.ChatID}.Send(ctx, text)
+		},
+		withButtons: func(ctx context.Context, cfg Config, text string, buttons []Button) error {
+			return Telegram{Token: cfg.Token, ChatID: cfg.ChatID}.SendWith(ctx, text, buttons)
+		},
+	}
 }
 
-// WithSender replaces how messages are delivered (tests).
+// WithSender replaces how messages are delivered (tests). A sender that also
+// takes buttons (ButtonSender) receives them.
 func (s *Service) WithSender(sender Sender) *Service {
 	s.send = func(ctx context.Context, _ Config, text string) error { return sender.Send(ctx, text) }
+	s.withButtons = func(ctx context.Context, _ Config, text string, buttons []Button) error {
+		if b, ok := sender.(ButtonSender); ok {
+			return b.SendWith(ctx, text, buttons)
+		}
+		return sender.Send(ctx, text)
+	}
 	return s
+}
+
+// ButtonSender is a Sender that can also send buttons.
+type ButtonSender interface {
+	Sender
+	SendWith(ctx context.Context, text string, buttons []Button) error
+}
+
+// OnceWithButtons is Once for a message carrying buttons (see Button): it is
+// never split, so keep it short.
+func (s *Service) OnceWithButtons(ctx context.Context, key, text string, buttons []Button) {
+	s.once(ctx, key, func(cfg Config) error { return s.withButtons(ctx, cfg, text, buttons) })
 }
 
 func withLink(cfg Config, text, path string) string {
@@ -120,6 +185,15 @@ func withLink(cfg Config, text, path string) string {
 		return text
 	}
 	return text + "\n" + strings.TrimRight(cfg.SiteURL, "/") + path
+}
+
+// Settings are the notification settings as they are now (the chat to accept
+// presses from, the token to answer with).
+func (s *Service) Settings(ctx context.Context) (Config, error) {
+	if s == nil {
+		return Config{}, nil
+	}
+	return s.config(ctx)
 }
 
 // Once sends text, with the link of the admin path when there is a site
@@ -134,6 +208,25 @@ func (s *Service) Once(ctx context.Context, key, text, path string) {
 // links, e.g. one per post): build gets it ("" when not set) and returns the
 // whole text as Telegram HTML (escape what is plain text: html.EscapeString).
 func (s *Service) OnceBuilt(ctx context.Context, key string, build func(siteURL string) string) {
+	s.once(ctx, key, func(cfg Config) error {
+		for i, part := range Split(build(strings.TrimRight(cfg.SiteURL, "/")), MaxMessage) {
+			if err := s.send(ctx, cfg, part); err != nil {
+				// Nothing went out yet: a later call tries again. Part of it went out: it is not repeated.
+				if i > 0 {
+					s.logger.WarnContext(ctx, "notification partly sent", "key", key, "part", i+1, "err", err)
+					return nil
+				}
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// once claims the event named key and delivers it with send; a failed send
+// releases the claim, so a later call tries again. Nothing is sent or
+// remembered while notifications are off or not set up.
+func (s *Service) once(ctx context.Context, key string, send func(cfg Config) error) {
 	if s == nil {
 		return
 	}
@@ -154,16 +247,10 @@ func (s *Service) OnceBuilt(ctx context.Context, key string, build func(siteURL 
 	if n == 0 {
 		return
 	}
-	for i, part := range Split(build(strings.TrimRight(cfg.SiteURL, "/")), MaxMessage) {
-		if err := s.send(ctx, cfg, part); err != nil {
-			s.logger.WarnContext(ctx, "notification not sent", "key", key, "part", i+1, "err", err)
-			// Nothing went out yet: a later call tries again. Part of it went out: it is not repeated.
-			if i == 0 {
-				if err := q.ReleaseNotification(ctx, key); err != nil {
-					s.logger.ErrorContext(ctx, "notification", "key", key, "err", err)
-				}
-			}
-			return
+	if err := send(cfg); err != nil {
+		s.logger.WarnContext(ctx, "notification not sent", "key", key, "err", err)
+		if err := q.ReleaseNotification(ctx, key); err != nil {
+			s.logger.ErrorContext(ctx, "notification", "key", key, "err", err)
 		}
 	}
 }

@@ -21,6 +21,7 @@ import (
 	"dramadar-backend/internal/crawler"
 	"dramadar-backend/internal/db/sqlc"
 	"dramadar-backend/internal/notify"
+	"dramadar-backend/internal/tgreview"
 )
 
 const (
@@ -43,6 +44,9 @@ type Reporter struct {
 	Classifying func(ctx context.Context) bool
 	// MaxWait and Poll as above; tests shorten them.
 	MaxWait, Poll time.Duration
+	// Buttons sends every relevant draft its own message with Publish and
+	// Reject buttons (only with a Telegram webhook: see internal/tgreview).
+	Buttons bool
 	// ctx bounds the reports waiting in the background (the server's life).
 	ctx context.Context
 }
@@ -92,6 +96,27 @@ func (r *Reporter) send(key string, rep crawler.Report) {
 		}
 	}
 	r.notify.OnceBuilt(r.ctx, key, func(string) string { return Text(rep, posts) })
+
+	// Each relevant draft also gets its own message, with the buttons that publish or reject it
+	if !r.Buttons {
+		return
+	}
+	for _, p := range posts {
+		if p.Relevance != "relevant" || p.State != "draft" {
+			continue
+		}
+		r.notify.OnceWithButtons(r.ctx, fmt.Sprintf("post-review:%s", p.ID), PostText(p), tgreview.Buttons(p.ID))
+	}
+}
+
+// PostText is one draft's own message: its title, a link to the original
+// post, and the channel it came from.
+func PostText(p sqlc.ListReportedPostsRow) string {
+	title := html.EscapeString(shorten(p.Summary))
+	if u, err := url.Parse(p.Url); err == nil && (u.Scheme == "https" || u.Scheme == "http") {
+		title = fmt.Sprintf("<a href=\"%s\">%s</a>", html.EscapeString(p.Url), title)
+	}
+	return "📝 " + title
 }
 
 func allChecked(posts []sqlc.ListReportedPostsRow) bool {

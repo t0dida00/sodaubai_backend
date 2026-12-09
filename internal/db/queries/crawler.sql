@@ -77,7 +77,7 @@ WHERE id = sqlc.arg(id);
 -- name: ListReportedPosts :many
 -- The new posts of a crawl, for its report: title, original address, label,
 -- and whether the classifier has judged them yet.
-SELECT id, summary, url, relevance, (relevance_checked_at IS NOT NULL)::boolean AS checked
+SELECT id, summary, url, relevance, state::text AS state, (relevance_checked_at IS NOT NULL)::boolean AS checked
 FROM posts
 WHERE id = ANY(sqlc.arg(ids)::text[])
 ORDER BY posted_at DESC, seq;

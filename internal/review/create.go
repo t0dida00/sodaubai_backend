@@ -57,7 +57,7 @@ func (s *Service) Create(ctx context.Context, editor auth.Editor, in NewPost) (P
 		if err != nil {
 			return err
 		}
-		if err := q.InsertAudit(ctx, sqlc.InsertAuditParams{EditorID: editor.ID, Action: "create", PostID: &id, Details: details}); err != nil {
+		if err := q.InsertAudit(ctx, sqlc.InsertAuditParams{EditorID: &editor.ID, Action: "create", PostID: &id, Details: details}); err != nil {
 			return err
 		}
 		created, err = getPost(ctx, q, id)

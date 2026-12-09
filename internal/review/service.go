@@ -232,6 +232,16 @@ func (s *Service) Update(ctx context.Context, editor auth.Editor, id string, u U
 
 // SetState moves a post to another state, if the workflow allows it.
 func (s *Service) SetState(ctx context.Context, editor auth.Editor, id, to string, removal Removal) (Post, error) {
+	return s.setState(ctx, editor, id, to, removal, "")
+}
+
+// SetStateVia is SetState for a change made somewhere else than the admin
+// ("telegram"), which the post's history then says.
+func (s *Service) SetStateVia(ctx context.Context, editor auth.Editor, id, to string, removal Removal, via string) (Post, error) {
+	return s.setState(ctx, editor, id, to, removal, via)
+}
+
+func (s *Service) setState(ctx context.Context, editor auth.Editor, id, to string, removal Removal, via string) (Post, error) {
 	if !slices.Contains(States, to) {
 		return Post{}, ErrInvalidState
 	}
@@ -254,11 +264,14 @@ func (s *Service) SetState(ctx context.Context, editor auth.Editor, id, to strin
 			return "", nil, &TransitionError{From: before.State, To: to}
 		}
 		err := q.SetPostState(ctx, sqlc.SetPostStateParams{
-			ID: id, State: sqlc.PostState(to), EditorID: &editor.ID, RemovalReason: reason, RemovalNote: removal.Note,
+			ID: id, State: sqlc.PostState(to), EditorID: editorID(editor), RemovalReason: reason, RemovalNote: removal.Note,
 		})
 		details := map[string]string{"from": before.State, "to": to}
 		if reason != nil {
 			details["reason"], details["note"] = *reason, removal.Note
+		}
+		if via != "" {
+			details["via"] = via
 		}
 		return "state", details, err
 	})
@@ -314,7 +327,7 @@ func (s *Service) inTx(ctx context.Context, editor auth.Editor, id string, fn ch
 		if err != nil {
 			return err
 		}
-		if err := q.InsertAudit(ctx, sqlc.InsertAuditParams{EditorID: editor.ID, Action: action, PostID: &id, Details: detailsJSON}); err != nil {
+		if err := q.InsertAudit(ctx, sqlc.InsertAuditParams{EditorID: editorID(editor), Action: action, PostID: &id, Details: detailsJSON}); err != nil {
 			return err
 		}
 
@@ -329,6 +342,16 @@ func (s *Service) inTx(ctx context.Context, editor auth.Editor, id string, fn ch
 		return nil
 	})
 	return after, err
+}
+
+// editorID is the editor a change is recorded under, or nil for the system
+// itself (an empty Editor: the automatic rejection, a press on a Telegram
+// button). The admin shows those as SYSTEM_ACTOR.
+func editorID(editor auth.Editor) *int64 {
+	if editor.ID == 0 {
+		return nil
+	}
+	return &editor.ID
 }
 
 // changedFields names the fields u changes compared to p, for the audit log.

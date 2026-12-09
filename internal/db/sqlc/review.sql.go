@@ -256,12 +256,14 @@ VALUES ($1::bigint, $2, $3, $4)
 `
 
 type InsertAuditParams struct {
-	EditorID int64
+	EditorID *int64
 	Action   string
 	PostID   *string
 	Details  []byte
 }
 
+// editor_id NULL records an action of the system itself (SYSTEM_ACTOR in the
+// admin), e.g. a state change made from the editors' Telegram chat.
 func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error {
 	_, err := q.db.Exec(ctx, insertAudit,
 		arg.EditorID,

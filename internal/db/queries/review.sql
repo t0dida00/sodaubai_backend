@@ -103,8 +103,10 @@ VALUES ($1, $2, $3, $4, $5, $6);
 UPDATE posts SET updated_at = now() WHERE id = $1;
 
 -- name: InsertAudit :exec
+-- editor_id NULL records an action of the system itself (SYSTEM_ACTOR in the
+-- admin), e.g. a state change made from the editors' Telegram chat.
 INSERT INTO audit_log (editor_id, action, post_id, details)
-VALUES (sqlc.arg(editor_id)::bigint, sqlc.arg(action), sqlc.narg(post_id), sqlc.arg(details));
+VALUES (sqlc.narg(editor_id)::bigint, sqlc.arg(action), sqlc.narg(post_id), sqlc.arg(details));
 
 -- name: ListPostAudit :many
 -- editor_name is '' for an action the system took by itself.

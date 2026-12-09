@@ -102,6 +102,7 @@ func run(logger *slog.Logger) error {
 			s, err := deps.Settings.Get(ctx)
 			return err == nil && s.AutomationEnabled
 		}
+		reporter.Buttons = cfg.TelegramWebhookSecret != ""
 		deps.Crawler.Report = reporter.Crawled
 		// Crawl each channel automatically at its own interval
 		go crawler.Loop(ctx, deps.Crawler, crawler.ScheduleEvery, logger)
@@ -111,6 +112,12 @@ func run(logger *slog.Logger) error {
 	// Keywords of the published posts (kept up to date by every change to a published post)
 	if err := deps.Keywords.RefreshAll(ctx); err != nil {
 		return fmt.Errorf("post keywords: %w", err)
+	}
+
+	// Buttons under a draft's Telegram message publish or reject it (internal/tgreview)
+	deps.TelegramWebhookSecret = cfg.TelegramWebhookSecret
+	if cfg.TelegramWebhookSecret != "" {
+		logger.Info("telegram review buttons enabled: POST /api/v1/telegram/<secret>")
 	}
 
 	// Delete takedown requests 90 days after they were handled

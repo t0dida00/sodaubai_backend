@@ -50,9 +50,14 @@ func normalizeUpdate(u *Update) error {
 
 	if u.Subject != nil {
 		u.Subject.Name = strings.TrimSpace(u.Subject.Name)
-		u.Subject.Kind = strings.TrimSpace(u.Subject.Kind)
+		// The kind is optional in the form: left empty, it becomes the first of
+		// the names ("MASTER ANH ĐỨC, Nguyễn Anh Đức" → "MASTER ANH ĐỨC"), which
+		// is also what the home page's "Đang hot" shows.
+		if u.Subject.Kind = strings.TrimSpace(u.Subject.Kind); u.Subject.Kind == "" {
+			u.Subject.Kind = FirstName(u.Subject.Name)
+		}
 		if u.Subject.Name == "" || u.Subject.Kind == "" {
-			return invalid("A subject needs both a name and a kind, or neither")
+			return invalid("A subject needs a name")
 		}
 		if utf8.RuneCountInString(u.Subject.Name) > maxSubject || utf8.RuneCountInString(u.Subject.Kind) > maxSubject {
 			return invalid("The subject's name and kind can have at most %d characters", maxSubject)
@@ -129,4 +134,11 @@ func normalizeLinks(links []LinkInput) error {
 		}
 	}
 	return nil
+}
+
+// FirstName is the first of a subject's names ("A, B" → "A"), used as the
+// kind when an editor leaves that field empty.
+func FirstName(name string) string {
+	first, _, _ := strings.Cut(name, ",")
+	return strings.TrimSpace(first)
 }

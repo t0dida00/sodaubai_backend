@@ -219,7 +219,7 @@ func (q *Queries) ListCrawlTargets(ctx context.Context, arg ListCrawlTargetsPara
 }
 
 const listReportedPosts = `-- name: ListReportedPosts :many
-SELECT id, summary, url, relevance, (relevance_checked_at IS NOT NULL)::boolean AS checked
+SELECT id, summary, url, relevance, state::text AS state, (relevance_checked_at IS NOT NULL)::boolean AS checked
 FROM posts
 WHERE id = ANY($1::text[])
 ORDER BY posted_at DESC, seq
@@ -230,6 +230,7 @@ type ListReportedPostsRow struct {
 	Summary   string
 	Url       string
 	Relevance string
+	State     string
 	Checked   bool
 }
 
@@ -249,6 +250,7 @@ func (q *Queries) ListReportedPosts(ctx context.Context, ids []string) ([]ListRe
 			&i.Summary,
 			&i.Url,
 			&i.Relevance,
+			&i.State,
 			&i.Checked,
 		); err != nil {
 			return nil, err

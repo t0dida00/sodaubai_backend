@@ -180,7 +180,7 @@ func audit(ctx context.Context, q *sqlc.Queries, editor auth.Editor, action stri
 	if err != nil {
 		return err
 	}
-	return q.InsertAudit(ctx, sqlc.InsertAuditParams{EditorID: editor.ID, Action: action, Details: b})
+	return q.InsertAudit(ctx, sqlc.InsertAuditParams{EditorID: &editor.ID, Action: action, Details: b})
 }
 
 // Register mounts the news source routes on r (editors only):
