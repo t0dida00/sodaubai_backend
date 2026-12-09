@@ -1,0 +1,33 @@
+{
+  "_comment": "Dev-only operations data for the admin screens. Times are minutes before the mock's lastUpdated. Bot accounts hold no credentials, only the name of a secret.",
+  "bots": [
+    { "label": "Bot Sài Gòn 1", "account": "dramadar.saigon.1", "secretRef": "crawler/fb-saigon-1", "status": "active", "channels": ["review-sai-gon", "cu-dan-thu-duc", "review-da-nang"], "usedMinutesAgo": 12 },
+    { "label": "Bot Hà Nội", "account": "dramadar.hanoi", "secretRef": "crawler/fb-hanoi", "status": "checkpoint", "channels": ["hong-bien-ha-noi"], "statusMessage": "Facebook yêu cầu xác minh danh tính (checkpoint). Đã dừng dùng tài khoản này.", "usedMinutesAgo": 190 },
+    { "label": "Bot dự phòng", "account": "", "secretRef": "crawler/fb-spare", "status": "paused" }
+  ],
+  "workers": [
+    { "id": "crawler-01", "kind": "crawler", "version": "0.1.0", "startedMinutesAgo": 2880, "seenMinutesAgo": 95 },
+    { "id": "analyzer-01", "kind": "analyzer", "version": "0.1.0", "startedMinutesAgo": 2880, "seenMinutesAgo": 95 }
+  ],
+  "runs": [
+    { "kind": "crawl", "status": "succeeded", "group": "review-sai-gon", "bot": "Bot Sài Gòn 1", "items": 14, "minutesAgo": 100, "seconds": 48 },
+    { "kind": "analyze", "status": "succeeded", "postId": "d1", "items": 1, "minutesAgo": 99, "seconds": 6 },
+    { "kind": "analyze", "status": "skipped", "items": 0, "message": "Không phải drama (độ tin cậy 0,31)", "minutesAgo": 99, "seconds": 5 },
+    { "kind": "media", "status": "failed", "postId": "d1", "items": 0, "message": "Không tải được ảnh img2: hết thời gian chờ", "minutesAgo": 98, "seconds": 30 },
+    { "kind": "crawl", "status": "failed", "group": "hong-bien-ha-noi", "bot": "Bot Hà Nội", "items": 0, "message": "Tài khoản bị checkpoint, đã dừng", "minutesAgo": 190, "seconds": 20 },
+    { "kind": "crawl", "status": "succeeded", "group": "review-da-nang", "bot": "Bot Sài Gòn 1", "items": 9, "minutesAgo": 240, "seconds": 41 },
+    { "kind": "analyze", "status": "succeeded", "postId": "d3", "items": 1, "minutesAgo": 239, "seconds": 7 },
+    { "kind": "analyze", "status": "succeeded", "postId": "d2", "items": 1, "minutesAgo": 300, "seconds": 8 },
+    { "kind": "media", "status": "succeeded", "postId": "d2", "items": 1, "minutesAgo": 299, "seconds": 22 }
+  ],
+  "searches": [
+    { "query": "lừa đảo", "count": 41 },
+    { "query": "spa", "count": 27 },
+    { "query": "nhà hàng chặt chém", "count": 19 },
+    { "query": "thang máy", "count": 12 },
+    { "query": "shop online", "count": 9 },
+    { "query": "đà lạt", "count": 7 },
+    { "query": "giao hàng", "count": 5 },
+    { "query": "bảo vệ chung cư", "count": 3 }
+  ]
+}

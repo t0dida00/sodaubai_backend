@@ -1,0 +1,75 @@
+-- Queries of the crawler worker (internal/crawler, cmd/crawler).
+
+-- name: ListCrawlTargets :many
+-- Active Facebook channels with an assigned account: the ones an editor asked
+-- for first, then the ones never crawled. only_due keeps the channels that an
+-- editor asked for or whose scheduled time has come; group_id, when given,
+-- picks one channel whatever its schedule.
+--
+-- The schedule: each day (Vietnam time) the first crawl is at start_hour, then
+-- one every crawl_interval counted from that hour (07:00, 08:00, ... for one
+-- hour), until midnight. A channel is due when it was not crawled since the
+-- latest of those times; before start_hour nothing is due. "at" is the
+-- current time.
+SELECT g.id, g.name, g.url, g.last_crawled_at,
+       b.id AS bot_id, b.label AS bot_label, b.secret_ref, b.status AS bot_status
+FROM tracked_groups g
+JOIN bot_accounts b ON b.id = g.bot_account_id
+CROSS JOIN LATERAL (
+    SELECT sqlc.arg(at)::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh' AS at,
+           date_trunc('day', sqlc.arg(at)::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh')
+               + make_interval(hours => sqlc.arg(start_hour)::int) AS day_start
+) local
+WHERE g.active AND g.platform = 'facebook'
+  AND (sqlc.narg(group_id)::text IS NULL OR g.id = sqlc.narg(group_id))
+  AND (NOT sqlc.arg(only_due)::boolean
+       OR g.crawl_requested_at IS NOT NULL
+       OR (local.at >= local.day_start
+           AND (g.last_crawled_at IS NULL
+                OR g.last_crawled_at AT TIME ZONE 'Asia/Ho_Chi_Minh'
+                   < local.day_start + floor(extract(epoch FROM local.at - local.day_start)
+                                             / extract(epoch FROM g.crawl_interval)) * g.crawl_interval)))
+ORDER BY g.crawl_requested_at NULLS LAST, g.last_crawled_at NULLS FIRST, g.id;
+
+-- name: GetBotByLabel :one
+SELECT id, label, secret_ref, status FROM bot_accounts WHERE lower(label) = lower($1);
+
+-- name: InsertCrawledPost :execrows
+-- A crawled post becomes a draft; a post already stored (same group and id on
+-- the platform) is left as it is, so crawling again never duplicates.
+INSERT INTO posts (id, group_id, external_id, url, state, origin, posted_at, summary, content, content_hash,
+                   verify_status, ai_summary, search_folded, author)
+VALUES (sqlc.arg(id), sqlc.arg(group_id), sqlc.arg(external_id), sqlc.arg(url), 'draft', 'ai', sqlc.arg(posted_at),
+        sqlc.arg(summary), sqlc.arg(content), sqlc.arg(content_hash), 'unverified', '', sqlc.arg(search_folded),
+        sqlc.arg(author))
+ON CONFLICT DO NOTHING;
+
+-- name: FillCrawledAuthor :exec
+-- A post stored before its author was known gets it when crawled again.
+UPDATE posts SET author = sqlc.arg(author) WHERE id = sqlc.arg(id) AND author = '';
+
+-- name: InsertCrawledMedia :exec
+INSERT INTO media (post_id, id, position, type, src, poster, width, height)
+VALUES (sqlc.arg(post_id), sqlc.arg(id), sqlc.arg(position), sqlc.arg(type), sqlc.arg(src), sqlc.narg(poster),
+        sqlc.arg(width), sqlc.arg(height));
+
+-- name: MarkChannelCrawled :exec
+UPDATE tracked_groups SET last_crawled_at = now() WHERE id = $1;
+
+-- name: RequestCrawl :exec
+-- Queues a channel for the crawler's next pass; asking twice keeps the first time.
+UPDATE tracked_groups SET crawl_requested_at = coalesce(crawl_requested_at, now()) WHERE id = $1;
+
+-- name: ClearCrawlRequest :exec
+-- The crawl an editor asked for is over, whatever its outcome: it is not tried again by itself.
+UPDATE tracked_groups SET crawl_requested_at = NULL WHERE id = $1;
+
+-- name: MarkBotUsed :exec
+UPDATE bot_accounts SET last_used_at = now() WHERE id = $1;
+
+-- name: StopBot :exec
+-- The crawler stops using an account (checkpoint or error) until an editor
+-- has dealt with it and activates it again.
+UPDATE bot_accounts
+SET status = sqlc.arg(status), status_message = sqlc.arg(message), status_changed_at = now(), updated_at = now()
+WHERE id = sqlc.arg(id);

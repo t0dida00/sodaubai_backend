@@ -1,0 +1,2001 @@
+{
+  "khong-ton-tai": {
+    "status": 404,
+    "body": {
+      "error": "Không tìm thấy bài đăng"
+    }
+  },
+  "p1": {
+    "status": 200,
+    "body": {
+      "id": "p1",
+      "postedAt": "2026-12-06T21:40:00+07:00",
+      "subject": {
+        "name": "Shop mẫu A",
+        "kind": "Shop online"
+      },
+      "location": "Quận 7, TP.HCM",
+      "summary": "Shop bị tố nhận cọc rồi chặn liên lạc; hơn 30 người vào bình luận kể lại trường hợp tương tự.",
+      "tags": [
+        "Lừa đảo",
+        "Mua bán online"
+      ],
+      "categories": [
+        "lua-dao",
+        "mua-ban-online"
+      ],
+      "status": "verified",
+      "source": {
+        "group": "Review Sài Gòn",
+        "url": "#"
+      },
+      "content": "Mọi người cẩn thận với Shop mẫu A nhé. Mình đặt cọc 500k mua áo khoác từ hôm 28/11, hẹn 3 ngày giao mà đến giờ chưa thấy hàng.\nNhắn tin thì shop bảo đang nhập hàng, hôm qua thì chặn luôn. Ai từng mua ở đây chưa ạ?",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-1.svg",
+          "width": 1200,
+          "height": 800
+        },
+        {
+          "id": "img2",
+          "type": "image",
+          "src": "/mock/image-2.svg",
+          "width": 800,
+          "height": 1100
+        },
+        {
+          "id": "img3",
+          "type": "image",
+          "src": "/mock/image-3.svg",
+          "width": 1200,
+          "height": 900
+        }
+      ],
+      "aiSummary": {
+        "text": "Nhiều khách cùng phản ánh việc đặt cọc nhưng không nhận hàng; shop đã chặn liên lạc."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-06T22:00:00+07:00",
+        "lastUpdatedAt": "2026-12-06T23:00:00+07:00",
+        "externalId": "fb_7712093",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": [
+        {
+          "title": "Cảnh giác chiêu nhận cọc rồi chặn liên lạc khi mua hàng online",
+          "publisher": "Báo mẫu Tin Nhanh",
+          "url": "https://example.com/bao-mau-tin-nhanh/nhan-coc-chan-lien-lac",
+          "publishedAt": "2026-12-06T23:10:00+07:00"
+        },
+        {
+          "title": "Hàng chục người tố cùng một shop online nhận tiền cọc không giao hàng",
+          "publisher": "Tạp chí mẫu Pháp Luật",
+          "url": "https://example.com/tap-chi-mau-phap-luat/shop-online-nhan-coc",
+          "publishedAt": "2026-12-07T08:30:00+07:00"
+        }
+      ]
+    }
+  },
+  "p10": {
+    "status": 200,
+    "body": {
+      "id": "p10",
+      "postedAt": "2026-12-06T21:20:00+07:00",
+      "subject": null,
+      "location": "Đống Đa, Hà Nội",
+      "summary": "Hai nhóm thanh niên xô xát ở quán nước; người dân quay clip đăng lên group.",
+      "tags": [
+        "Ẩu đả"
+      ],
+      "categories": [
+        "au-da"
+      ],
+      "status": "verified",
+      "source": {
+        "group": "Hóng biến Hà Nội",
+        "url": "#"
+      },
+      "content": "Tối nay ở quán nước gần ngã tư có hai nhóm to tiếng rồi xô xát, rất may không ai bị thương nặng. Công an phường đã đến lập biên bản.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-2.svg",
+          "width": 800,
+          "height": 1100
+        }
+      ],
+      "aiSummary": {
+        "text": "Xô xát giữa hai nhóm tại quán nước; công an phường đã có mặt xử lý."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-06T14:50:00.000Z",
+        "lastUpdatedAt": "2026-12-06T16:20:00.000Z",
+        "externalId": "fb_7701993",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p11": {
+    "status": 200,
+    "body": {
+      "id": "p11",
+      "postedAt": "2026-12-06T20:45:00+07:00",
+      "subject": {
+        "name": "Nhà hàng mẫu G",
+        "kind": "Nhà hàng"
+      },
+      "location": "Sơn Trà, Đà Nẵng",
+      "summary": "Khách phản ánh nhà hàng hải sản cân thiếu; nhà hàng mời khách quay lại cân đối chứng.",
+      "tags": [
+        "Tranh cãi",
+        "Ẩm thực"
+      ],
+      "categories": [
+        "tranh-cai",
+        "am-thuc"
+      ],
+      "status": "responded",
+      "source": {
+        "group": "Review Đà Nẵng",
+        "url": "#"
+      },
+      "content": "Gọi 1kg ghẹ nhưng cân lại ở nhà chỉ được khoảng 750g. Nhà hàng trả lời bình luận, mời khách quay lại cân trước mặt nhân viên.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-3.svg",
+          "width": 1200,
+          "height": 900
+        },
+        {
+          "id": "img2",
+          "type": "image",
+          "src": "/mock/image-4.svg",
+          "width": 1000,
+          "height": 1000
+        },
+        {
+          "id": "img3",
+          "type": "image",
+          "src": "/mock/image-5.svg",
+          "width": 1200,
+          "height": 750
+        }
+      ],
+      "aiSummary": {
+        "text": "Nghi vấn cân thiếu hải sản; nhà hàng đề nghị cân đối chứng công khai."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-06T14:15:00.000Z",
+        "lastUpdatedAt": "2026-12-06T15:45:00.000Z",
+        "externalId": "fb_7698476",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p12": {
+    "status": 200,
+    "body": {
+      "id": "p12",
+      "postedAt": "2026-12-06T20:10:00+07:00",
+      "subject": {
+        "name": "Trung tâm mẫu H",
+        "kind": "Trung tâm ngoại ngữ"
+      },
+      "location": "Cầu Giấy, Hà Nội",
+      "summary": "Phụ huynh tố trung tâm ngoại ngữ đóng cửa đột ngột, chưa hoàn học phí.",
+      "tags": [
+        "Lừa đảo",
+        "Học đường"
+      ],
+      "categories": [
+        "lua-dao",
+        "hoc-duong",
+        "tai-chinh"
+      ],
+      "status": "unverified",
+      "source": {
+        "group": "Hóng biến Hà Nội",
+        "url": "#"
+      },
+      "content": "Đóng học phí cả năm cho con ở Trung tâm mẫu H, tuần này đến thì cửa khóa, số điện thoại không liên lạc được. Nhiều phụ huynh đang lập nhóm để gửi đơn.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-4.svg",
+          "width": 1000,
+          "height": 1000
+        },
+        {
+          "id": "img2",
+          "type": "image",
+          "src": "/mock/image-5.svg",
+          "width": 1200,
+          "height": 750
+        }
+      ],
+      "aiSummary": {
+        "text": "Trung tâm ngoại ngữ ngừng hoạt động đột ngột; nhiều phụ huynh chưa được hoàn học phí."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-06T13:40:00.000Z",
+        "lastUpdatedAt": "2026-12-06T15:10:00.000Z",
+        "externalId": "fb_7694959",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": [
+        {
+          "title": "Trung tâm ngoại ngữ đóng cửa đột ngột, phụ huynh chưa được hoàn học phí",
+          "publisher": "Báo mẫu Tin Nhanh",
+          "url": "https://example.com/bao-mau-tin-nhanh/trung-tam-ngoai-ngu-dong-cua",
+          "publishedAt": "2026-12-06T22:15:00+07:00"
+        },
+        {
+          "title": "Phòng giáo dục vào cuộc vụ trung tâm ngoại ngữ ngừng hoạt động",
+          "publisher": "Báo mẫu Giáo Dục",
+          "url": "https://example.com/bao-mau-giao-duc/phong-giao-duc-vao-cuoc",
+          "publishedAt": "2026-12-07T09:00:00+07:00"
+        },
+        {
+          "title": "Làm gì khi trung tâm học thêm ôm học phí? Luật sư hướng dẫn",
+          "publisher": "Tạp chí mẫu Pháp Luật",
+          "url": "https://example.com/tap-chi-mau-phap-luat/trung-tam-om-hoc-phi",
+          "publishedAt": "2026-12-07T10:20:00+07:00"
+        }
+      ]
+    }
+  },
+  "p13": {
+    "status": 200,
+    "body": {
+      "id": "p13",
+      "postedAt": "2026-12-06T19:40:00+07:00",
+      "subject": null,
+      "location": "Gò Vấp, TP.HCM",
+      "summary": "Cư dân hẻm phản ánh rác tồn đọng nhiều ngày, mùi hôi ảnh hưởng sinh hoạt.",
+      "tags": [
+        "Cư dân",
+        "Môi trường"
+      ],
+      "categories": [
+        "cu-dan",
+        "moi-truong"
+      ],
+      "status": "unverified",
+      "source": {
+        "group": "Cư dân Thủ Đức",
+        "url": "#"
+      },
+      "content": "Điểm tập kết rác đầu hẻm 3 ngày chưa được thu gom, trời nắng bốc mùi cả khu. Mong phường kiểm tra giúp.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-5.svg",
+          "width": 1200,
+          "height": 750
+        }
+      ],
+      "aiSummary": {
+        "text": "Rác tồn đọng nhiều ngày tại điểm tập kết; cư dân đề nghị địa phương xử lý."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-06T13:10:00.000Z",
+        "lastUpdatedAt": "2026-12-06T14:40:00.000Z",
+        "externalId": "fb_7691442",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p14": {
+    "status": 200,
+    "body": {
+      "id": "p14",
+      "postedAt": "2026-12-06T18:30:00+07:00",
+      "subject": {
+        "name": "Ứng dụng mẫu I",
+        "kind": "Ứng dụng giao hàng"
+      },
+      "location": "Toàn quốc",
+      "summary": "Người dùng phản ánh ứng dụng giao hàng trừ tiền hai lần; ứng dụng xác nhận lỗi hệ thống.",
+      "tags": [
+        "Giao hàng",
+        "Tài chính"
+      ],
+      "categories": [
+        "giao-hang",
+        "tai-chinh",
+        "cong-nghe"
+      ],
+      "status": "responded",
+      "source": {
+        "group": "Review Sài Gòn",
+        "url": "#"
+      },
+      "content": "Đặt đồ ăn trưa nay bị trừ tiền hai lần trong tài khoản. Lên group thấy nhiều người bị giống vậy. Tổng đài báo sẽ hoàn trong 3–5 ngày.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-6.svg",
+          "width": 900,
+          "height": 1200
+        },
+        {
+          "id": "img2",
+          "type": "image",
+          "src": "/mock/image-7.svg",
+          "width": 1200,
+          "height": 800
+        }
+      ],
+      "aiSummary": {
+        "text": "Lỗi thanh toán trùng trên ứng dụng giao hàng; đơn vị đã xác nhận và cam kết hoàn tiền."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-06T12:00:00.000Z",
+        "lastUpdatedAt": "2026-12-06T13:30:00.000Z",
+        "externalId": "fb_7687925",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p15": {
+    "status": 200,
+    "body": {
+      "id": "p15",
+      "postedAt": "2026-12-06T17:45:00+07:00",
+      "subject": {
+        "name": "Spa mẫu K",
+        "kind": "Spa"
+      },
+      "location": "Quận 3, TP.HCM",
+      "summary": "Khách tố spa ép mua liệu trình sau buổi trải nghiệm miễn phí.",
+      "tags": [
+        "Tranh cãi",
+        "Mỹ phẩm"
+      ],
+      "categories": [
+        "tranh-cai",
+        "my-pham"
+      ],
+      "status": "unverified",
+      "source": {
+        "group": "Review Sài Gòn",
+        "url": "#"
+      },
+      "content": "Nhận voucher trải nghiệm miễn phí ở Spa mẫu K, nằm xong thì nhân viên thay nhau tư vấn gần 2 tiếng, ép quẹt thẻ mua gói 15 triệu.",
+      "media": [],
+      "aiSummary": {
+        "text": "Khách phản ánh bị ép mua liệu trình đắt tiền sau buổi trải nghiệm miễn phí."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-06T11:15:00.000Z",
+        "lastUpdatedAt": "2026-12-06T12:45:00.000Z",
+        "externalId": "fb_7684408",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p16": {
+    "status": 200,
+    "body": {
+      "id": "p16",
+      "postedAt": "2026-12-06T16:20:00+07:00",
+      "subject": null,
+      "location": "Hội An, Quảng Nam",
+      "summary": "Du khách phản ánh bị chèo kéo mua vé thuyền với giá gấp ba ở khu phố cổ.",
+      "tags": [
+        "Du lịch",
+        "Tranh cãi"
+      ],
+      "categories": [
+        "du-lich",
+        "tranh-cai"
+      ],
+      "status": "unverified",
+      "source": {
+        "group": "Review Đà Nẵng",
+        "url": "#"
+      },
+      "content": "Đi dạo phố cổ bị mời đi thuyền thả đèn, hỏi giá thì báo một kiểu, xuống thuyền xong thu gấp ba. Mọi người nên hỏi giá rõ trước.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-1.svg",
+          "width": 1200,
+          "height": 800
+        },
+        {
+          "id": "img2",
+          "type": "image",
+          "src": "/mock/image-2.svg",
+          "width": 800,
+          "height": 1100
+        }
+      ],
+      "aiSummary": {
+        "text": "Du khách phản ánh tình trạng chèo kéo, thu giá vé thuyền cao hơn báo trước."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-06T09:50:00.000Z",
+        "lastUpdatedAt": "2026-12-06T11:20:00.000Z",
+        "externalId": "fb_7680891",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p17": {
+    "status": 200,
+    "body": {
+      "id": "p17",
+      "postedAt": "2026-12-06T15:05:00+07:00",
+      "subject": {
+        "name": "Phòng khám mẫu L",
+        "kind": "Phòng khám nha khoa"
+      },
+      "location": "Thanh Xuân, Hà Nội",
+      "summary": "Bệnh nhân phản ánh phòng khám nha khoa tự ý tăng chi phí giữa liệu trình niềng răng.",
+      "tags": [
+        "Y tế",
+        "Tranh cãi"
+      ],
+      "categories": [
+        "y-te",
+        "tranh-cai"
+      ],
+      "status": "responded",
+      "source": {
+        "group": "Hóng biến Hà Nội",
+        "url": "#"
+      },
+      "content": "Hợp đồng niềng răng ghi trọn gói, đến tháng thứ 6 phòng khám báo phải đóng thêm vì đổi loại mắc cài. Phòng khám nói đã thông báo từ đầu.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-2.svg",
+          "width": 800,
+          "height": 1100
+        }
+      ],
+      "aiSummary": {
+        "text": "Tranh chấp chi phí niềng răng phát sinh; phòng khám cho rằng đã thông báo trước."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-06T08:35:00.000Z",
+        "lastUpdatedAt": "2026-12-06T10:05:00.000Z",
+        "externalId": "fb_7677374",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p18": {
+    "status": 200,
+    "body": {
+      "id": "p18",
+      "postedAt": "2026-12-06T13:50:00+07:00",
+      "subject": null,
+      "location": "Biên Hòa, Đồng Nai",
+      "summary": "Clip xe tải chạy ngược chiều trên quốc lộ gây bức xúc; cảnh sát giao thông đang xác minh.",
+      "tags": [
+        "Giao thông"
+      ],
+      "categories": [
+        "giao-thong"
+      ],
+      "status": "verified",
+      "source": {
+        "group": "Hóng biến Hà Nội",
+        "url": "#"
+      },
+      "content": "Clip camera hành trình ghi lại xe tải đi ngược chiều gần 1km trên quốc lộ giờ cao điểm. Biển số đã được làm mờ khi đăng lại.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-3.svg",
+          "width": 1200,
+          "height": 900
+        }
+      ],
+      "aiSummary": {
+        "text": "Xe tải chạy ngược chiều trên quốc lộ; cơ quan chức năng đang xác minh."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-06T07:20:00.000Z",
+        "lastUpdatedAt": "2026-12-06T08:50:00.000Z",
+        "externalId": "fb_7673857",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": [
+        {
+          "title": "Truy tìm tài xế xe tải chạy ngược chiều trên quốc lộ",
+          "publisher": "Đài mẫu Truyền Hình",
+          "url": "https://example.com/dai-mau-truyen-hinh/xe-tai-nguoc-chieu",
+          "publishedAt": "2026-12-06T17:40:00+07:00"
+        }
+      ]
+    }
+  },
+  "p19": {
+    "status": 200,
+    "body": {
+      "id": "p19",
+      "postedAt": "2026-12-06T12:15:00+07:00",
+      "subject": {
+        "name": "Shop mẫu M",
+        "kind": "Shop thời trang"
+      },
+      "location": "Quận 1, TP.HCM",
+      "summary": "Shop thời trang bị tố đăng ảnh mẫu lấy từ thương hiệu khác; shop gỡ ảnh và xin lỗi.",
+      "tags": [
+        "Tranh cãi",
+        "Thời trang"
+      ],
+      "categories": [
+        "tranh-cai",
+        "thoi-trang",
+        "mua-ban-online"
+      ],
+      "status": "responded",
+      "source": {
+        "group": "Review Sài Gòn",
+        "url": "#"
+      },
+      "content": "Đặt váy theo ảnh của Shop mẫu M, nhận hàng khác hoàn toàn. Tìm lại thì ảnh là của một thương hiệu nước ngoài. Shop đã gỡ ảnh và nhắn xin lỗi.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-4.svg",
+          "width": 1000,
+          "height": 1000
+        },
+        {
+          "id": "img2",
+          "type": "image",
+          "src": "/mock/image-5.svg",
+          "width": 1200,
+          "height": 750
+        },
+        {
+          "id": "img3",
+          "type": "image",
+          "src": "/mock/image-6.svg",
+          "width": 900,
+          "height": 1200
+        },
+        {
+          "id": "img4",
+          "type": "image",
+          "src": "/mock/image-7.svg",
+          "width": 1200,
+          "height": 800
+        }
+      ],
+      "aiSummary": {
+        "text": "Shop dùng ảnh sản phẩm của thương hiệu khác; đã gỡ ảnh và xin lỗi khách."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-06T05:45:00.000Z",
+        "lastUpdatedAt": "2026-12-06T07:15:00.000Z",
+        "externalId": "fb_7670340",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p2": {
+    "status": 200,
+    "body": {
+      "id": "p2",
+      "postedAt": "2026-12-06T19:15:00+07:00",
+      "subject": null,
+      "location": "Cầu Giấy, Hà Nội",
+      "summary": "Clip xô xát trước cổng trường lan truyền; phụ huynh tranh cãi về cách nhà trường xử lý.",
+      "tags": [
+        "Ẩu đả",
+        "Học đường"
+      ],
+      "categories": [
+        "au-da",
+        "hoc-duong"
+      ],
+      "status": "unverified",
+      "source": {
+        "group": "Hóng biến Hà Nội",
+        "url": "#"
+      },
+      "author": "Trang mẫu B",
+      "content": "Chiều nay tan học có vụ xô xát ngay trước cổng trường, clip đang lan khắp các group.\nPhụ huynh trong lớp đang tranh cãi vì nhà trường mới chỉ nhắc nhở, chưa có thông báo xử lý chính thức.",
+      "media": [
+        {
+          "id": "vid1",
+          "type": "video",
+          "src": "/mock/video-1.webm",
+          "poster": "/mock/video-1-poster.svg",
+          "width": 640,
+          "height": 360
+        },
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-3.svg",
+          "width": 1200,
+          "height": 900
+        }
+      ],
+      "aiSummary": {
+        "text": "Clip xô xát học sinh trước cổng trường; phụ huynh chưa đồng thuận với cách xử lý của nhà trường."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-06T19:30:00+07:00",
+        "lastUpdatedAt": "2026-12-06T22:00:00+07:00",
+        "externalId": "fb_7711842",
+        "originalExists": true
+      },
+      "verifiedLinks": [
+        {
+          "title": "Nhà trường lên tiếng về clip học sinh xô xát trước cổng trường",
+          "publisher": "Báo mẫu Giáo Dục",
+          "url": "https://example.com/bao-mau-giao-duc/clip-xo-xat-truoc-cong-truong",
+          "publishedAt": "2026-12-06T21:00:00+07:00"
+        }
+      ]
+    }
+  },
+  "p20": {
+    "status": 200,
+    "body": {
+      "id": "p20",
+      "postedAt": "2026-12-06T11:30:00+07:00",
+      "subject": null,
+      "location": "Ninh Kiều, Cần Thơ",
+      "summary": "Chó thả rông cắn người đi bộ ở công viên; người dân đề nghị siết quy định nuôi thú cưng.",
+      "tags": [
+        "Thú cưng",
+        "Cư dân"
+      ],
+      "categories": [
+        "thu-cung",
+        "cu-dan"
+      ],
+      "status": "unverified",
+      "source": {
+        "group": "Cư dân Thủ Đức",
+        "url": "#"
+      },
+      "content": "Sáng nay ở công viên có chó không rọ mõm chạy ra cắn một người đang tập thể dục. Mong mọi người nuôi chó thì xích và rọ mõm khi ra đường.",
+      "media": [],
+      "aiSummary": {
+        "text": "Chó thả rông cắn người tại công viên; cư dân kêu gọi tuân thủ quy định nuôi thú cưng."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-06T05:00:00.000Z",
+        "lastUpdatedAt": "2026-12-06T06:30:00.000Z",
+        "externalId": "fb_7666823",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p21": {
+    "status": 200,
+    "body": {
+      "id": "p21",
+      "postedAt": "2026-12-06T09:40:00+07:00",
+      "subject": {
+        "name": "Công ty mẫu N",
+        "kind": "Công ty tuyển dụng"
+      },
+      "location": "Toàn quốc",
+      "summary": "Nhiều người tố tin tuyển cộng tác viên online yêu cầu nạp tiền trước để nhận việc.",
+      "tags": [
+        "Lừa đảo",
+        "Việc làm"
+      ],
+      "categories": [
+        "lua-dao",
+        "viec-lam",
+        "tai-chinh"
+      ],
+      "status": "verified",
+      "source": {
+        "group": "Review Sài Gòn",
+        "url": "#"
+      },
+      "content": "Nhận tin tuyển cộng tác viên làm nhiệm vụ online của Công ty mẫu N, làm vài đơn đầu được trả tiền, sau đó yêu cầu nạp 5 triệu để mở khóa nhiệm vụ.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-6.svg",
+          "width": 900,
+          "height": 1200
+        },
+        {
+          "id": "img2",
+          "type": "image",
+          "src": "/mock/image-7.svg",
+          "width": 1200,
+          "height": 800
+        },
+        {
+          "id": "img3",
+          "type": "image",
+          "src": "/mock/image-1.svg",
+          "width": 1200,
+          "height": 800
+        }
+      ],
+      "aiSummary": {
+        "text": "Dấu hiệu lừa đảo việc làm online: yêu cầu nạp tiền trước để nhận nhiệm vụ."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-06T03:10:00.000Z",
+        "lastUpdatedAt": "2026-12-06T04:40:00.000Z",
+        "externalId": "fb_7663306",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": [
+        {
+          "title": "Cảnh báo lừa đảo tuyển cộng tác viên online yêu cầu nạp tiền",
+          "publisher": "Báo mẫu Tin Nhanh",
+          "url": "https://example.com/bao-mau-tin-nhanh/lua-dao-tuyen-ctv",
+          "publishedAt": "2026-12-06T11:05:00+07:00"
+        }
+      ]
+    }
+  },
+  "p22": {
+    "status": 200,
+    "body": {
+      "id": "p22",
+      "postedAt": "2026-12-06T07:55:00+07:00",
+      "subject": {
+        "name": "Sân bóng mẫu O",
+        "kind": "Sân bóng"
+      },
+      "location": "Tân Bình, TP.HCM",
+      "summary": "Hai đội bóng phong trào cãi vã sau trận đấu; chủ sân cấm cả hai đội thuê sân.",
+      "tags": [
+        "Thể thao",
+        "Ẩu đả"
+      ],
+      "categories": [
+        "the-thao",
+        "au-da"
+      ],
+      "status": "responded",
+      "source": {
+        "group": "Review Sài Gòn",
+        "url": "#"
+      },
+      "content": "Đá giao hữu ở Sân bóng mẫu O, cuối trận hai bên cãi nhau vì một quả phạt đền rồi suýt đánh nhau. Chủ sân thông báo không cho hai đội thuê sân nữa.",
+      "media": [],
+      "aiSummary": {
+        "text": "Cãi vã giữa hai đội bóng phong trào; chủ sân đã cấm cả hai đội."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-06T01:25:00.000Z",
+        "lastUpdatedAt": "2026-12-06T02:55:00.000Z",
+        "externalId": "fb_7659789",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p23": {
+    "status": 200,
+    "body": {
+      "id": "p23",
+      "postedAt": "2026-12-05T20:30:00+07:00",
+      "subject": {
+        "name": "Dự án mẫu P",
+        "kind": "Dự án căn hộ"
+      },
+      "location": "Thuận An, Bình Dương",
+      "summary": "Khách mua căn hộ tố chủ đầu tư chậm bàn giao hơn một năm, chưa có lịch cụ thể.",
+      "tags": [
+        "Bất động sản",
+        "Tranh cãi"
+      ],
+      "categories": [
+        "bat-dong-san",
+        "tranh-cai"
+      ],
+      "status": "unverified",
+      "source": {
+        "group": "Cư dân Thủ Đức",
+        "url": "#"
+      },
+      "content": "Hợp đồng hẹn bàn giao quý 3 năm ngoái, đến giờ công trình vẫn dở dang. Khách mua đã gửi đơn tập thể, chủ đầu tư chỉ trả lời đang hoàn thiện hồ sơ.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-1.svg",
+          "width": 1200,
+          "height": 800
+        },
+        {
+          "id": "img2",
+          "type": "image",
+          "src": "/mock/image-2.svg",
+          "width": 800,
+          "height": 1100
+        },
+        {
+          "id": "img3",
+          "type": "image",
+          "src": "/mock/image-3.svg",
+          "width": 1200,
+          "height": 900
+        },
+        {
+          "id": "img4",
+          "type": "image",
+          "src": "/mock/image-4.svg",
+          "width": 1000,
+          "height": 1000
+        },
+        {
+          "id": "img5",
+          "type": "image",
+          "src": "/mock/image-5.svg",
+          "width": 1200,
+          "height": 750
+        }
+      ],
+      "aiSummary": {
+        "text": "Dự án căn hộ chậm bàn giao kéo dài; khách mua gửi đơn tập thể."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-05T14:00:00.000Z",
+        "lastUpdatedAt": "2026-12-05T15:30:00.000Z",
+        "externalId": "fb_7656272",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p24": {
+    "status": 200,
+    "body": {
+      "id": "p24",
+      "postedAt": "2026-12-05T15:10:00+07:00",
+      "subject": {
+        "name": "Quán mẫu Q",
+        "kind": "Quán cà phê"
+      },
+      "location": "Hoàn Kiếm, Hà Nội",
+      "summary": "Quán cà phê bị phản ánh thu phí ngồi ngoài vỉa hè không báo trước.",
+      "tags": [
+        "Ẩm thực",
+        "Tranh cãi"
+      ],
+      "categories": [
+        "am-thuc",
+        "tranh-cai"
+      ],
+      "status": "responded",
+      "source": {
+        "group": "Hóng biến Hà Nội",
+        "url": "#"
+      },
+      "content": "Gọi hai ly cà phê, lúc thanh toán bị cộng thêm phí chỗ ngồi view hồ, menu không ghi. Quán nói phí này áp dụng cuối tuần.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-2.svg",
+          "width": 800,
+          "height": 1100
+        }
+      ],
+      "aiSummary": {
+        "text": "Quán thu thêm phí chỗ ngồi không niêm yết; quán cho rằng áp dụng cuối tuần."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-05T08:40:00.000Z",
+        "lastUpdatedAt": "2026-12-05T10:10:00.000Z",
+        "externalId": "fb_7652755",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p25": {
+    "status": 200,
+    "body": {
+      "id": "p25",
+      "postedAt": "2026-12-04T22:05:00+07:00",
+      "subject": {
+        "name": "Ca sĩ mẫu R",
+        "kind": "Ca sĩ"
+      },
+      "location": "Toàn quốc",
+      "summary": "Ca sĩ bị chỉ trích vì hủy show sát giờ; ban tổ chức thông báo hoàn vé.",
+      "tags": [
+        "Showbiz",
+        "Sự kiện"
+      ],
+      "categories": [
+        "showbiz",
+        "su-kien"
+      ],
+      "status": "verified",
+      "source": {
+        "group": "Hóng biến Hà Nội",
+        "url": "#"
+      },
+      "content": "Show diễn tối nay bị hủy chỉ 2 tiếng trước giờ mở cửa, khán giả từ tỉnh khác lên đã có mặt. Ban tổ chức thông báo hoàn vé trong 7 ngày.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-3.svg",
+          "width": 1200,
+          "height": 900
+        },
+        {
+          "id": "img2",
+          "type": "image",
+          "src": "/mock/image-4.svg",
+          "width": 1000,
+          "height": 1000
+        }
+      ],
+      "aiSummary": {
+        "text": "Show diễn bị hủy sát giờ; ban tổ chức cam kết hoàn tiền vé."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-04T15:35:00.000Z",
+        "lastUpdatedAt": "2026-12-04T17:05:00.000Z",
+        "externalId": "fb_7649238",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p26": {
+    "status": 200,
+    "body": {
+      "id": "p26",
+      "postedAt": "2026-12-03T18:40:00+07:00",
+      "subject": null,
+      "location": "Hải Châu, Đà Nẵng",
+      "summary": "Phụ huynh phản ánh bữa ăn bán trú thiếu chất; nhà trường mời phụ huynh kiểm tra bếp.",
+      "tags": [
+        "Học đường",
+        "Ẩm thực"
+      ],
+      "categories": [
+        "hoc-duong",
+        "am-thuc"
+      ],
+      "status": "responded",
+      "source": {
+        "group": "Review Đà Nẵng",
+        "url": "#"
+      },
+      "content": "Ảnh khay cơm bán trú của con chỉ có ít rau và vài miếng thịt, mức tiền ăn lại không thấp. Trường đã mời đại diện phụ huynh vào kiểm tra bếp.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-4.svg",
+          "width": 1000,
+          "height": 1000
+        },
+        {
+          "id": "img2",
+          "type": "image",
+          "src": "/mock/image-5.svg",
+          "width": 1200,
+          "height": 750
+        }
+      ],
+      "aiSummary": {
+        "text": "Phản ánh chất lượng bữa ăn bán trú; nhà trường mời phụ huynh giám sát."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-03T12:10:00.000Z",
+        "lastUpdatedAt": "2026-12-03T13:40:00.000Z",
+        "externalId": "fb_7645721",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p27": {
+    "status": 200,
+    "body": {
+      "id": "p27",
+      "postedAt": "2026-12-02T09:15:00+07:00",
+      "subject": {
+        "name": "Nhà xe mẫu S",
+        "kind": "Nhà xe khách"
+      },
+      "location": "Đà Lạt, Lâm Đồng",
+      "summary": "Hành khách tố nhà xe nhồi khách, thu thêm tiền hành lý ngoài giá vé.",
+      "tags": [
+        "Giao thông",
+        "Du lịch"
+      ],
+      "categories": [
+        "giao-thong",
+        "du-lich"
+      ],
+      "status": "unverified",
+      "source": {
+        "group": "Hội mê Đà Lạt",
+        "url": "#"
+      },
+      "content": "Đi chuyến đêm của Nhà xe mẫu S, xe giường nằm mà xếp thêm người ngồi lối đi. Lúc xuống còn bị thu thêm 50k mỗi vali.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-5.svg",
+          "width": 1200,
+          "height": 750
+        }
+      ],
+      "aiSummary": {
+        "text": "Nhà xe bị phản ánh nhồi khách và thu phụ phí hành lý."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-02T02:45:00.000Z",
+        "lastUpdatedAt": "2026-12-02T04:15:00.000Z",
+        "externalId": "fb_7642204",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p28": {
+    "status": 200,
+    "body": {
+      "id": "p28",
+      "postedAt": "2026-12-01T20:00:00+07:00",
+      "subject": {
+        "name": "Shop mẫu T",
+        "kind": "Shop thú cưng"
+      },
+      "location": "Bình Thạnh, TP.HCM",
+      "summary": "Người mua tố shop thú cưng bán mèo bệnh; shop đề nghị hỗ trợ chi phí thú y.",
+      "tags": [
+        "Thú cưng",
+        "Mua bán online"
+      ],
+      "categories": [
+        "thu-cung",
+        "mua-ban-online"
+      ],
+      "status": "responded",
+      "source": {
+        "group": "Review Sài Gòn",
+        "url": "#"
+      },
+      "content": "Mua mèo ở Shop mẫu T được 3 ngày thì mèo bỏ ăn, đi khám phát hiện bệnh truyền nhiễm. Shop hứa hỗ trợ một nửa chi phí điều trị.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-6.svg",
+          "width": 900,
+          "height": 1200
+        },
+        {
+          "id": "img2",
+          "type": "image",
+          "src": "/mock/image-7.svg",
+          "width": 1200,
+          "height": 800
+        }
+      ],
+      "aiSummary": {
+        "text": "Thú cưng mua về bị bệnh; shop đề nghị hỗ trợ một phần chi phí."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-01T13:30:00.000Z",
+        "lastUpdatedAt": "2026-12-01T15:00:00.000Z",
+        "externalId": "fb_7638687",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p29": {
+    "status": 200,
+    "body": {
+      "id": "p29",
+      "postedAt": "2026-11-30T14:25:00+07:00",
+      "subject": null,
+      "location": "Long Biên, Hà Nội",
+      "summary": "Cư dân chung cư tranh cãi về việc tăng phí gửi xe; ban quản trị tổ chức họp.",
+      "tags": [
+        "Cư dân",
+        "Tranh cãi"
+      ],
+      "categories": [
+        "cu-dan",
+        "tranh-cai"
+      ],
+      "status": "unverified",
+      "source": {
+        "group": "Hóng biến Hà Nội",
+        "url": "#"
+      },
+      "content": "Thông báo tăng phí gửi xe máy lên gấp đôi từ tháng sau mà chưa lấy ý kiến cư dân. Ban quản trị hẹn họp cư dân cuối tuần.",
+      "media": [],
+      "aiSummary": {
+        "text": "Tranh cãi về tăng phí gửi xe; ban quản trị lên lịch họp cư dân."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-11-30T07:55:00.000Z",
+        "lastUpdatedAt": "2026-11-30T09:25:00.000Z",
+        "externalId": "fb_7635170",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p3": {
+    "status": 200,
+    "body": {
+      "id": "p3",
+      "postedAt": "2026-12-06T17:02:00+07:00",
+      "subject": {
+        "name": "Quán mẫu B",
+        "kind": "Quán ăn"
+      },
+      "location": "Hải Châu, Đà Nẵng",
+      "summary": "Khách tố quán tính giá cao bất thường; quán đăng bài đính chính kèm hóa đơn.",
+      "tags": [
+        "Tranh cãi",
+        "Ẩm thực"
+      ],
+      "categories": [
+        "tranh-cai",
+        "am-thuc"
+      ],
+      "status": "responded",
+      "source": {
+        "group": "Review Đà Nẵng",
+        "url": "#"
+      },
+      "content": "Ăn 4 người ở Quán mẫu B hết gần 2 triệu, trong khi menu ghi giá khác hẳn. Hỏi thì nhân viên bảo giá theo thời giá.\nMình gọi 2 phần hải sản, 1 nồi lẩu và nước, theo menu cộng lại chỉ khoảng 1,2 triệu. Lúc thanh toán không có hóa đơn chi tiết, xin thì nhân viên viết tay vài dòng. Mình không muốn làm lớn chuyện, chỉ mong quán niêm yết giá rõ ràng để khách khác không gặp tình huống giống mình.\nCập nhật: quán đã đăng bài đính chính kèm hóa đơn, nói nhầm do khách gọi thêm món ngoài menu.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-2.svg",
+          "width": 800,
+          "height": 1100
+        },
+        {
+          "id": "img2",
+          "type": "image",
+          "src": "/mock/image-3.svg",
+          "width": 1200,
+          "height": 900
+        }
+      ],
+      "aiSummary": {
+        "text": "Khách phản ánh giá cao hơn menu; quán đã đính chính kèm hóa đơn chi tiết."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-06T17:30:00+07:00",
+        "lastUpdatedAt": "2026-12-06T21:00:00+07:00",
+        "externalId": "fb_7711520",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p30": {
+    "status": 200,
+    "body": {
+      "id": "p30",
+      "postedAt": "2026-11-29T21:35:00+07:00",
+      "subject": {
+        "name": "Ví mẫu U",
+        "kind": "Ví điện tử"
+      },
+      "location": "Toàn quốc",
+      "summary": "Người dùng cảnh báo tin nhắn giả mạo ví điện tử yêu cầu cập nhật tài khoản.",
+      "tags": [
+        "Lừa đảo",
+        "Tài chính"
+      ],
+      "categories": [
+        "lua-dao",
+        "tai-chinh",
+        "cong-nghe"
+      ],
+      "status": "verified",
+      "source": {
+        "group": "Review Sài Gòn",
+        "url": "#"
+      },
+      "content": "Nhận tin nhắn mạo danh Ví mẫu U báo tài khoản bị khóa, kèm đường link cập nhật thông tin. Ví đã đăng cảnh báo không gửi link qua tin nhắn.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-1.svg",
+          "width": 1200,
+          "height": 800
+        }
+      ],
+      "aiSummary": {
+        "text": "Tin nhắn giả mạo ví điện tử nhằm lấy thông tin tài khoản; đơn vị đã cảnh báo."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-11-29T15:05:00.000Z",
+        "lastUpdatedAt": "2026-11-29T16:35:00.000Z",
+        "externalId": "fb_7631653",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": [
+        {
+          "title": "Ví điện tử cảnh báo tin nhắn mạo danh yêu cầu cập nhật tài khoản",
+          "publisher": "Tạp chí mẫu Công Nghệ",
+          "url": "https://example.com/tap-chi-mau-cong-nghe/vi-dien-tu-mao-danh",
+          "publishedAt": "2026-11-30T09:00:00+07:00"
+        }
+      ]
+    }
+  },
+  "p31": {
+    "status": 200,
+    "body": {
+      "id": "p31",
+      "postedAt": "2026-11-27T19:50:00+07:00",
+      "subject": {
+        "name": "Khách sạn mẫu V",
+        "kind": "Khách sạn"
+      },
+      "location": "Nha Trang, Khánh Hòa",
+      "summary": "Khách tố khách sạn hủy phòng đã đặt mùa cao điểm, không hoàn cọc.",
+      "tags": [
+        "Du lịch",
+        "Lừa đảo"
+      ],
+      "categories": [
+        "du-lich",
+        "luu-tru",
+        "lua-dao"
+      ],
+      "status": "unverified",
+      "source": {
+        "group": "Review Đà Nẵng",
+        "url": "#"
+      },
+      "content": "Đặt phòng Khách sạn mẫu V trước 2 tháng, sát ngày khách sạn báo hết phòng và chỉ đồng ý hoàn 50% tiền cọc.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-2.svg",
+          "width": 800,
+          "height": 1100
+        },
+        {
+          "id": "img2",
+          "type": "image",
+          "src": "/mock/image-3.svg",
+          "width": 1200,
+          "height": 900
+        }
+      ],
+      "aiSummary": {
+        "text": "Khách sạn hủy phòng đã xác nhận và giữ một phần tiền cọc."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-11-27T13:20:00.000Z",
+        "lastUpdatedAt": "2026-11-27T14:50:00.000Z",
+        "externalId": "fb_7628136",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p32": {
+    "status": 200,
+    "body": {
+      "id": "p32",
+      "postedAt": "2026-11-24T08:10:00+07:00",
+      "subject": null,
+      "location": "Hòa Vang, Đà Nẵng",
+      "summary": "Người dân phản ánh khói đốt rác từ bãi tập kết ảnh hưởng khu dân cư.",
+      "tags": [
+        "Môi trường",
+        "Cư dân"
+      ],
+      "categories": [
+        "moi-truong",
+        "cu-dan"
+      ],
+      "status": "unverified",
+      "source": {
+        "group": "Review Đà Nẵng",
+        "url": "#"
+      },
+      "content": "Chiều nào bãi rác gần khu dân cư cũng đốt, khói bay vào nhà, trẻ con ho suốt. Đã phản ánh lên tổng đài thành phố.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-3.svg",
+          "width": 1200,
+          "height": 900
+        }
+      ],
+      "aiSummary": {
+        "text": "Khói đốt rác ảnh hưởng sức khỏe cư dân; đã phản ánh qua tổng đài."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-11-24T01:40:00.000Z",
+        "lastUpdatedAt": "2026-11-24T03:10:00.000Z",
+        "externalId": "fb_7624619",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p33": {
+    "status": 200,
+    "body": {
+      "id": "p33",
+      "postedAt": "2026-11-21T16:30:00+07:00",
+      "subject": {
+        "name": "Gym mẫu W",
+        "kind": "Phòng gym"
+      },
+      "location": "Quận 7, TP.HCM",
+      "summary": "Hội viên tố phòng gym đóng cửa chi nhánh, không chuyển hợp đồng như cam kết.",
+      "tags": [
+        "Thể thao",
+        "Tranh cãi"
+      ],
+      "categories": [
+        "the-thao",
+        "tranh-cai",
+        "tai-chinh"
+      ],
+      "status": "unverified",
+      "source": {
+        "group": "Review Sài Gòn",
+        "url": "#"
+      },
+      "content": "Mua thẻ tập 2 năm ở Gym mẫu W, chi nhánh đóng cửa thì được hứa chuyển sang chi nhánh khác, nhưng chi nhánh mới từ chối nhận hợp đồng cũ.",
+      "media": [],
+      "aiSummary": {
+        "text": "Hội viên bị từ chối chuyển hợp đồng sau khi chi nhánh phòng gym đóng cửa."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-11-21T10:00:00.000Z",
+        "lastUpdatedAt": "2026-11-21T11:30:00.000Z",
+        "externalId": "fb_7621102",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p34": {
+    "status": 200,
+    "body": {
+      "id": "p34",
+      "postedAt": "2026-11-18T10:45:00+07:00",
+      "subject": {
+        "name": "Bệnh viện mẫu X",
+        "kind": "Bệnh viện tư"
+      },
+      "location": "Tây Hồ, Hà Nội",
+      "summary": "Người nhà bệnh nhân phản ánh thái độ nhân viên tiếp đón; bệnh viện xin lỗi.",
+      "tags": [
+        "Y tế"
+      ],
+      "categories": [
+        "y-te"
+      ],
+      "status": "responded",
+      "source": {
+        "group": "Hóng biến Hà Nội",
+        "url": "#"
+      },
+      "content": "Đưa người nhà đi cấp cứu ban đêm, nhân viên tiếp đón lớn tiếng và để chờ lâu. Bệnh viện đã liên hệ xin lỗi và cho biết sẽ xử lý nhân viên.",
+      "media": [],
+      "aiSummary": {
+        "text": "Phản ánh thái độ tiếp đón tại bệnh viện; bệnh viện đã xin lỗi."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-11-18T04:15:00.000Z",
+        "lastUpdatedAt": "2026-11-18T05:45:00.000Z",
+        "externalId": "fb_7617585",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p35": {
+    "status": 200,
+    "body": {
+      "id": "p35",
+      "postedAt": "2026-11-15T13:20:00+07:00",
+      "subject": {
+        "name": "Shop mẫu Y",
+        "kind": "Shop đồ gia dụng"
+      },
+      "location": "Toàn quốc",
+      "summary": "Nồi chiên không dầu bán online bị phản ánh chập điện; shop thu hồi lô hàng.",
+      "tags": [
+        "Mua bán online",
+        "Công nghệ"
+      ],
+      "categories": [
+        "mua-ban-online",
+        "cong-nghe",
+        "gia-dinh"
+      ],
+      "status": "verified",
+      "source": {
+        "group": "Review Sài Gòn",
+        "url": "#"
+      },
+      "content": "Nồi chiên mua ở Shop mẫu Y dùng tuần thứ hai thì phát tia lửa ở dây nguồn. Shop thông báo thu hồi lô hàng và đổi sản phẩm mới.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-6.svg",
+          "width": 900,
+          "height": 1200
+        },
+        {
+          "id": "img2",
+          "type": "image",
+          "src": "/mock/image-7.svg",
+          "width": 1200,
+          "height": 800
+        },
+        {
+          "id": "img3",
+          "type": "image",
+          "src": "/mock/image-1.svg",
+          "width": 1200,
+          "height": 800
+        }
+      ],
+      "aiSummary": {
+        "text": "Sản phẩm gia dụng có dấu hiệu chập điện; shop đã thu hồi lô hàng."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-11-15T06:50:00.000Z",
+        "lastUpdatedAt": "2026-11-15T08:20:00.000Z",
+        "externalId": "fb_7614068",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p36": {
+    "status": 200,
+    "body": {
+      "id": "p36",
+      "postedAt": "2026-11-12T19:05:00+07:00",
+      "subject": null,
+      "location": "Thủ Đức, TP.HCM",
+      "summary": "Hàng xóm tranh cãi về loa kéo hát karaoke đến khuya cuối tuần.",
+      "tags": [
+        "Tiếng ồn",
+        "Cư dân"
+      ],
+      "categories": [
+        "tieng-on",
+        "cu-dan",
+        "gia-dinh"
+      ],
+      "status": "unverified",
+      "source": {
+        "group": "Cư dân Thủ Đức",
+        "url": "#"
+      },
+      "content": "Cuối tuần nào nhà đối diện cũng hát loa kéo đến 23h. Nhắc nhở thì bị nói lại là nhà mình nhà mình hát.",
+      "media": [],
+      "aiSummary": {
+        "text": "Tranh chấp tiếng ồn karaoke giữa hàng xóm vào cuối tuần."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-11-12T12:35:00.000Z",
+        "lastUpdatedAt": "2026-11-12T14:05:00.000Z",
+        "externalId": "fb_7610551",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p37": {
+    "status": 200,
+    "body": {
+      "id": "p37",
+      "postedAt": "2026-11-10T11:00:00+07:00",
+      "subject": {
+        "name": "Đơn vị mẫu Z",
+        "kind": "Đơn vị vận chuyển"
+      },
+      "location": "Toàn quốc",
+      "summary": "Nhiều shop phản ánh đơn vị vận chuyển làm thất lạc hàng, chậm đền bù.",
+      "tags": [
+        "Giao hàng",
+        "Mua bán online"
+      ],
+      "categories": [
+        "giao-hang",
+        "mua-ban-online"
+      ],
+      "status": "unverified",
+      "source": {
+        "group": "Review Sài Gòn",
+        "url": "#"
+      },
+      "content": "Shop mình mất 12 đơn trong tháng với Đơn vị mẫu Z, mỗi lần khiếu nại phải chờ hơn một tháng mới được đền bù một phần.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-1.svg",
+          "width": 1200,
+          "height": 800
+        }
+      ],
+      "aiSummary": {
+        "text": "Đơn vị vận chuyển bị phản ánh thất lạc hàng và chậm đền bù."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-11-10T04:30:00.000Z",
+        "lastUpdatedAt": "2026-11-10T06:00:00.000Z",
+        "externalId": "fb_7607034",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p38": {
+    "status": 200,
+    "body": {
+      "id": "p38",
+      "postedAt": "2026-11-08T17:40:00+07:00",
+      "subject": null,
+      "location": "Phú Quốc, Kiên Giang",
+      "summary": "Du khách phản ánh bãi biển công cộng bị rào chắn thu phí vào cửa.",
+      "tags": [
+        "Du lịch",
+        "Môi trường"
+      ],
+      "categories": [
+        "du-lich",
+        "moi-truong"
+      ],
+      "status": "unverified",
+      "source": {
+        "group": "Review Đà Nẵng",
+        "url": "#"
+      },
+      "content": "Đi ra bãi biển thì thấy rào chắn và người thu tiền 50k mỗi người, nói là phí dọn vệ sinh. Không có biên lai.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-2.svg",
+          "width": 800,
+          "height": 1100
+        },
+        {
+          "id": "img2",
+          "type": "image",
+          "src": "/mock/image-3.svg",
+          "width": 1200,
+          "height": 900
+        }
+      ],
+      "aiSummary": {
+        "text": "Bãi biển công cộng bị rào chắn thu phí không biên lai."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-11-08T11:10:00.000Z",
+        "lastUpdatedAt": "2026-11-08T12:40:00.000Z",
+        "externalId": "fb_7603517",
+        "originalExists": false
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p4": {
+    "status": 200,
+    "body": {
+      "id": "p4",
+      "postedAt": "2026-12-06T14:30:00+07:00",
+      "subject": {
+        "name": "Homestay mẫu C",
+        "kind": "Lưu trú"
+      },
+      "location": "Đà Lạt, Lâm Đồng",
+      "summary": "Khách phản ánh phòng không giống ảnh quảng cáo; homestay hứa hoàn tiền một phần.",
+      "tags": [
+        "Tranh cãi",
+        "Du lịch"
+      ],
+      "categories": [
+        "tranh-cai",
+        "du-lich",
+        "luu-tru"
+      ],
+      "status": "responded",
+      "source": {
+        "group": "Hội mê Đà Lạt",
+        "url": "#"
+      },
+      "content": "Đặt Homestay mẫu C 2 đêm, đến nơi phòng nhỏ hơn hẳn ảnh, view bị che. Mình phản ánh thì chủ homestay xin lỗi và hứa hoàn 30%.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-3.svg",
+          "width": 1200,
+          "height": 900
+        },
+        {
+          "id": "img2",
+          "type": "image",
+          "src": "/mock/image-4.svg",
+          "width": 1000,
+          "height": 1000
+        },
+        {
+          "id": "img3",
+          "type": "image",
+          "src": "/mock/image-5.svg",
+          "width": 1200,
+          "height": 750
+        },
+        {
+          "id": "img4",
+          "type": "image",
+          "src": "/mock/image-6.svg",
+          "width": 900,
+          "height": 1200
+        }
+      ],
+      "aiSummary": {
+        "text": "Phòng thực tế không giống ảnh quảng cáo; homestay đã đề nghị hoàn tiền một phần."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-06T15:00:00+07:00",
+        "lastUpdatedAt": "2026-12-06T20:00:00+07:00",
+        "externalId": "fb_7710977",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p5": {
+    "status": 200,
+    "body": {
+      "id": "p5",
+      "postedAt": "2026-12-06T10:05:00+07:00",
+      "subject": null,
+      "location": "Thủ Đức, TP.HCM",
+      "summary": "Tranh cãi trong group cư dân về việc đậu xe chiếm lối đi chung.",
+      "tags": [
+        "Cư dân",
+        "Tranh cãi"
+      ],
+      "categories": [
+        "cu-dan",
+        "tranh-cai",
+        "giao-thong"
+      ],
+      "status": "unverified",
+      "source": {
+        "group": "Cư dân Thủ Đức",
+        "url": "#"
+      },
+      "content": "Tối nào cũng có xe đậu chắn lối đi chung tầng hầm, xe máy không ra được. Đề nghị ban quản lý có biện pháp.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-2.svg",
+          "width": 800,
+          "height": 1100
+        }
+      ],
+      "aiSummary": {
+        "text": "Cư dân phản ánh việc đậu xe chiếm lối đi chung, đề nghị ban quản lý xử lý."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-06T10:30:00+07:00",
+        "lastUpdatedAt": "2026-12-06T18:00:00+07:00",
+        "externalId": "fb_7710315",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p6": {
+    "status": 200,
+    "body": {
+      "id": "p6",
+      "postedAt": "2026-12-06T08:20:00+07:00",
+      "subject": {
+        "name": "Page mẫu D",
+        "kind": "Page bán vé"
+      },
+      "location": "Toàn quốc",
+      "summary": "Page bán vé concert bị tố giao vé giả; page đăng bài phản hồi và hướng dẫn hoàn tiền.",
+      "tags": [
+        "Lừa đảo",
+        "Sự kiện"
+      ],
+      "categories": [
+        "lua-dao",
+        "su-kien"
+      ],
+      "status": "responded",
+      "source": {
+        "group": "Hóng biến Hà Nội",
+        "url": "#"
+      },
+      "content": "Mua vé concert qua Page mẫu D, đến cổng soát vé mới biết vé giả. Page đã đăng bài phản hồi, hướng dẫn gửi thông tin để được hoàn tiền.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-6.svg",
+          "width": 900,
+          "height": 1200
+        },
+        {
+          "id": "img2",
+          "type": "image",
+          "src": "/mock/image-7.svg",
+          "width": 1200,
+          "height": 800
+        }
+      ],
+      "aiSummary": {
+        "text": "Khách mua phải vé concert giả; page đã phản hồi và hướng dẫn quy trình hoàn tiền."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-06T09:00:00+07:00",
+        "lastUpdatedAt": "2026-12-06T16:00:00+07:00",
+        "externalId": "fb_7709880",
+        "originalExists": false
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p7": {
+    "status": 200,
+    "body": {
+      "id": "p7",
+      "postedAt": "2026-12-04T20:10:00+07:00",
+      "subject": {
+        "name": "Shop mẫu E",
+        "kind": "Shop mỹ phẩm"
+      },
+      "location": "Hoàn Kiếm, Hà Nội",
+      "summary": "Nhiều người phản ánh mỹ phẩm không rõ nguồn gốc; shop chưa lên tiếng.",
+      "tags": [
+        "Lừa đảo",
+        "Mỹ phẩm"
+      ],
+      "categories": [
+        "lua-dao",
+        "my-pham"
+      ],
+      "status": "unverified",
+      "source": {
+        "group": "Review Sài Gòn",
+        "url": "#"
+      },
+      "content": "Mua kem dưỡng ở Shop mẫu E, dùng 2 hôm bị kích ứng. Hộp không có tem nhập khẩu, hỏi shop thì không trả lời.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-1.svg",
+          "width": 1200,
+          "height": 800
+        },
+        {
+          "id": "img2",
+          "type": "image",
+          "src": "/mock/image-2.svg",
+          "width": 800,
+          "height": 1100
+        },
+        {
+          "id": "img3",
+          "type": "image",
+          "src": "/mock/image-3.svg",
+          "width": 1200,
+          "height": 900
+        },
+        {
+          "id": "img4",
+          "type": "image",
+          "src": "/mock/image-4.svg",
+          "width": 1000,
+          "height": 1000
+        },
+        {
+          "id": "img5",
+          "type": "image",
+          "src": "/mock/image-5.svg",
+          "width": 1200,
+          "height": 750
+        },
+        {
+          "id": "img6",
+          "type": "image",
+          "src": "/mock/image-6.svg",
+          "width": 900,
+          "height": 1200
+        }
+      ],
+      "aiSummary": {
+        "text": "Nhiều người nghi ngờ mỹ phẩm không rõ nguồn gốc; shop chưa phản hồi."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-04T21:00:00+07:00",
+        "lastUpdatedAt": "2026-12-05T09:00:00+07:00",
+        "externalId": "fb_7702114",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p8": {
+    "status": 200,
+    "body": {
+      "id": "p8",
+      "postedAt": "2026-11-25T09:45:00+07:00",
+      "subject": null,
+      "location": "Bình Thạnh, TP.HCM",
+      "summary": "Cư dân chung cư phản ánh tiếng ồn công trình ban đêm; ban quản lý đã có thông báo.",
+      "tags": [
+        "Cư dân"
+      ],
+      "categories": [
+        "cu-dan",
+        "tieng-on"
+      ],
+      "status": "responded",
+      "source": {
+        "group": "Cư dân Thủ Đức",
+        "url": "#"
+      },
+      "content": "Công trình bên cạnh thi công đến 1–2 giờ sáng, cả tòa không ngủ được. Ban quản lý đã gửi thông báo yêu cầu dừng thi công sau 22h.",
+      "media": [],
+      "aiSummary": {
+        "text": "Cư dân phản ánh tiếng ồn thi công ban đêm; ban quản lý đã ra thông báo."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-11-25T10:00:00+07:00",
+        "lastUpdatedAt": "2026-11-26T08:00:00+07:00",
+        "externalId": "fb_7655021",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  },
+  "p9": {
+    "status": 200,
+    "body": {
+      "id": "p9",
+      "postedAt": "2026-12-06T21:55:00+07:00",
+      "subject": {
+        "name": "Shop mẫu F",
+        "kind": "Shop điện thoại"
+      },
+      "location": "Quận 10, TP.HCM",
+      "summary": "Khách tố shop bán điện thoại đã qua sửa chữa nhưng quảng cáo là máy mới nguyên hộp.",
+      "tags": [
+        "Lừa đảo",
+        "Công nghệ"
+      ],
+      "categories": [
+        "lua-dao",
+        "cong-nghe"
+      ],
+      "status": "unverified",
+      "source": {
+        "group": "Review Sài Gòn",
+        "url": "#"
+      },
+      "content": "Mua máy ở Shop mẫu F với giá máy mới, mang đi kiểm tra thì máy đã thay màn hình và pin. Shop bảo do lỗi nhập hàng nhưng không chịu đổi.",
+      "media": [
+        {
+          "id": "img1",
+          "type": "image",
+          "src": "/mock/image-1.svg",
+          "width": 1200,
+          "height": 800
+        },
+        {
+          "id": "img2",
+          "type": "image",
+          "src": "/mock/image-2.svg",
+          "width": 800,
+          "height": 1100
+        }
+      ],
+      "aiSummary": {
+        "text": "Khách phản ánh điện thoại đã qua sửa chữa được bán như máy mới; shop từ chối đổi trả."
+      },
+      "archive": {
+        "firstCrawledAt": "2026-12-06T15:25:00.000Z",
+        "lastUpdatedAt": "2026-12-06T16:55:00.000Z",
+        "externalId": "fb_7705510",
+        "originalExists": true
+      },
+      "author": "",
+      "verifiedLinks": []
+    }
+  }
+}

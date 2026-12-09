@@ -1,0 +1,140 @@
+package crawler
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"dramadar-backend/internal/auth"
+	"dramadar-backend/internal/db/sqlc"
+	"dramadar-backend/internal/httpx"
+	"dramadar-backend/internal/setting"
+)
+
+// LoginWait is how long the login window waits for the person.
+const LoginWait = 5 * time.Minute
+
+// Messages of the admin's "crawl now" and "log in" buttons (shown to editors).
+const (
+	msgDisabled     = "This server does not run the crawler. Set CRAWLER_ENABLED on a machine with Chrome and try again."
+	msgBusy         = "The crawler is busy, try again in a few minutes"
+	msgPaused       = "The crawler is turned off in Settings"
+	msgNoTarget     = "This channel cannot be crawled: it is paused or has no bot assigned"
+	msgBotInactive  = "The bot account \"%s\" is not active"
+	msgBotNotFound  = "Account not found"
+	msgLoginAborted = "Login not finished: the window was closed or the wait ran out"
+	msgLoginFailed  = "Could not open the browser on the crawler machine. See the server log for the reason."
+)
+
+// RequestCrawl queues a channel for the crawler's next pass, whether it is
+// due or not, for the admin's "crawl now" button. It answers at once: the
+// crawl itself runs in Loop, and the channel shows as requested until it is
+// over. Errors carry a message for the editor.
+func (s *Service) RequestCrawl(ctx context.Context, groupID string) error {
+	settings, err := setting.NewService(s.pool).Get(ctx)
+	if err != nil {
+		return err
+	}
+	if !settings.AutomationEnabled || !settings.CrawlEnabled {
+		return httpx.Conflict(msgPaused)
+	}
+	q := sqlc.New(s.pool)
+	targets, err := q.ListCrawlTargets(ctx, sqlc.ListCrawlTargetsParams{GroupID: &groupID, At: s.now(), StartHour: ScheduleStartHour})
+	if err != nil {
+		return err
+	}
+	if len(targets) == 0 {
+		return httpx.Invalid(msgNoTarget)
+	}
+	if t := targets[0]; t.BotStatus != sqlc.BotStatusActive {
+		return httpx.Invalid(msgBotInactive, t.BotLabel)
+	}
+	if err := q.RequestCrawl(ctx, groupID); err != nil {
+		return err
+	}
+	select {
+	case s.wake <- struct{}{}:
+	default: // a pass is already about to start
+	}
+	return nil
+}
+
+// LoginBot opens a browser window on this machine for a person to log the
+// account in, and waits until they are done. Nothing they type passes through
+// here: the session stays in the account's browser profile.
+func (s *Service) LoginBot(ctx context.Context, botID int64) error {
+	if !s.busy.TryLock() {
+		return httpx.Conflict(msgBusy)
+	}
+	defer s.busy.Unlock()
+
+	bot, err := sqlc.New(s.pool).GetBot(ctx, botID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return httpx.NotFound(msgBotNotFound)
+	}
+	if err != nil {
+		return err
+	}
+	dir, err := ProfileDir(s.profiles, bot.SecretRef)
+	if err != nil {
+		return httpx.Invalid("Invalid secret name")
+	}
+	err = s.browser.Login(ctx, dir, LoginWait)
+	switch {
+	case errors.Is(err, ErrLoginNotFinished):
+		return httpx.Conflict(msgLoginAborted)
+	case err != nil:
+		s.logger.Error("login window failed", "bot", bot.Label, "err", err)
+		return &httpx.Problem{Status: http.StatusBadGateway, Message: msgLoginFailed}
+	}
+	s.logger.Info("account logged in", "bot", bot.Label)
+	return nil
+}
+
+// Register mounts the admin's crawler buttons (editors only):
+//
+//	POST /admin/channels/{id}/crawl → 202 {"queued": true}: the crawl runs in the background
+//	POST /admin/bots/{id}/login     → 204 once the person has logged in
+//
+// The login keeps the request open while the person logs in, so it extends
+// the server's write deadline. svc is nil on a server that does not run the
+// crawler; the routes then answer 503 with a message.
+func Register(r *httpx.Router, svc *Service, authSvc *auth.Service, logger *slog.Logger) {
+	protect := func(fn http.HandlerFunc) http.HandlerFunc {
+		return authSvc.Require(logger, func(w http.ResponseWriter, req *http.Request) {
+			if svc == nil {
+				httpx.Error(w, http.StatusServiceUnavailable, msgDisabled)
+				return
+			}
+			fn(w, req)
+		})
+	}
+
+	r.Handle(http.MethodPost, "/admin/channels/{id}/crawl", protect(func(w http.ResponseWriter, req *http.Request) {
+		if err := svc.RequestCrawl(req.Context(), req.PathValue("id")); err != nil {
+			httpx.Respond(w, req, logger, nil, err)
+			return
+		}
+		httpx.JSON(w, http.StatusAccepted, map[string]bool{"queued": true})
+	}))
+	r.Handle(http.MethodPost, "/admin/bots/{id}/login", protect(func(w http.ResponseWriter, req *http.Request) {
+		id, err := strconv.ParseInt(req.PathValue("id"), 10, 64)
+		if err != nil {
+			httpx.Error(w, http.StatusNotFound, msgBotNotFound)
+			return
+		}
+		if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(LoginWait + 30*time.Second)); err != nil {
+			logger.Warn("extend write deadline", "err", err)
+		}
+		if err := svc.LoginBot(req.Context(), id); err != nil {
+			httpx.Respond(w, req, logger, nil, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+}

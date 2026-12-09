@@ -1,0 +1,155 @@
+{
+  "groups": [
+    {
+      "id": "review-sai-gon",
+      "logo": "/mock/groups/review-sai-gon.svg",
+      "members": 1240000,
+      "name": "Review Sài Gòn",
+      "postCount": 13,
+      "url": "https://example.com/groups/review-sai-gon"
+    },
+    {
+      "id": "hong-bien-ha-noi",
+      "logo": "/mock/groups/hong-bien-ha-noi.svg",
+      "members": 865000,
+      "name": "Hóng biến Hà Nội",
+      "postCount": 10,
+      "url": "https://example.com/groups/hong-bien-ha-noi"
+    },
+    {
+      "id": "review-da-nang",
+      "logo": "/mock/groups/review-da-nang.svg",
+      "members": 412000,
+      "name": "Review Đà Nẵng",
+      "postCount": 7,
+      "url": "https://example.com/groups/review-da-nang"
+    },
+    {
+      "id": "hoi-me-da-lat",
+      "logo": "/mock/groups/hoi-me-da-lat.svg",
+      "members": 298000,
+      "name": "Hội mê Đà Lạt",
+      "postCount": 2,
+      "url": "https://example.com/groups/hoi-me-da-lat"
+    },
+    {
+      "id": "cu-dan-thu-duc",
+      "logo": null,
+      "members": 156000,
+      "name": "Cư dân Thủ Đức",
+      "postCount": 6,
+      "url": "https://example.com/groups/cu-dan-thu-duc"
+    }
+  ],
+  "groupsFollowed": 5,
+  "keywords": [
+    "Toàn quốc",
+    "Quận 7, TP.HCM",
+    "Cầu Giấy, Hà Nội",
+    "Hải Châu, Đà Nẵng",
+    "Đà Lạt, Lâm Đồng"
+  ],
+  "lastUpdated": "2026-12-06T22:00:00+07:00",
+  "topics": [
+    {
+      "count": 3,
+      "value": "au-da"
+    },
+    {
+      "count": 8,
+      "value": "lua-dao"
+    },
+    {
+      "count": 12,
+      "value": "tranh-cai"
+    },
+    {
+      "count": 3,
+      "value": "hoc-duong"
+    },
+    {
+      "count": 7,
+      "value": "cu-dan"
+    },
+    {
+      "count": 5,
+      "value": "mua-ban-online"
+    },
+    {
+      "count": 4,
+      "value": "am-thuc"
+    },
+    {
+      "count": 5,
+      "value": "du-lich"
+    },
+    {
+      "count": 2,
+      "value": "luu-tru"
+    },
+    {
+      "count": 2,
+      "value": "su-kien"
+    },
+    {
+      "count": 2,
+      "value": "my-pham"
+    },
+    {
+      "count": 3,
+      "value": "giao-thong"
+    },
+    {
+      "count": 1,
+      "value": "bat-dong-san"
+    },
+    {
+      "count": 2,
+      "value": "y-te"
+    },
+    {
+      "count": 1,
+      "value": "viec-lam"
+    },
+    {
+      "count": 5,
+      "value": "tai-chinh"
+    },
+    {
+      "count": 4,
+      "value": "cong-nghe"
+    },
+    {
+      "count": 2,
+      "value": "thu-cung"
+    },
+    {
+      "count": 2,
+      "value": "tieng-on"
+    },
+    {
+      "count": 3,
+      "value": "moi-truong"
+    },
+    {
+      "count": 2,
+      "value": "giao-hang"
+    },
+    {
+      "count": 1,
+      "value": "thoi-trang"
+    },
+    {
+      "count": 1,
+      "value": "showbiz"
+    },
+    {
+      "count": 2,
+      "value": "the-thao"
+    },
+    {
+      "count": 2,
+      "value": "gia-dinh"
+    }
+  ]
+}

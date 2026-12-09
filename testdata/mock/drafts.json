@@ -1,0 +1,96 @@
+{
+  "drafts": [
+    {
+      "id": "d1",
+      "state": "draft",
+      "postedAt": "2026-12-06T21:10:00+07:00",
+      "subject": { "name": "Spa mẫu K", "kind": "Spa" },
+      "location": "Quận 3, TP.HCM",
+      "summary": "Khách tố spa bán liệu trình trị mụn giá cao rồi gây kích ứng, spa từ chối hoàn tiền.",
+      "tags": ["Mỹ phẩm", "Lừa đảo"],
+      "categories": ["my-pham", "lua-dao"],
+      "status": "unverified",
+      "source": { "group": "Review Sài Gòn", "url": "#" },
+      "content": "Mình là Nguyễn Văn A, tuần trước bị nhân viên tên Trần Thị B ở Spa mẫu K tư vấn mua liệu trình trị mụn 12 triệu. Làm xong 2 buổi mặt sưng đỏ, nhắn hỏi thì chị B bảo do cơ địa. Số điện thoại của chị B là 09xx xxx 123 ai cần thì liên hệ đòi tiền giúp mình.",
+      "media": [
+        { "id": "img1", "type": "image", "src": "/mock/image-4.svg", "width": 1000, "height": 1000, "redaction": "blurred" },
+        { "id": "img2", "type": "image", "src": "/mock/image-5.svg", "width": 1200, "height": 750, "redaction": "pending" }
+      ],
+      "aiSummary": { "text": "Khách phản ánh bị kích ứng sau liệu trình trị mụn giá cao, spa không hoàn tiền." },
+      "archive": { "firstCrawledAt": "2026-12-06T21:30:00+07:00", "lastUpdatedAt": "2026-12-06T21:55:00+07:00", "externalId": "fb_7799001", "originalExists": true },
+      "verifiedLinks": []
+    },
+    {
+      "id": "d2",
+      "state": "draft",
+      "postedAt": "2026-12-06T20:05:00+07:00",
+      "subject": null,
+      "location": "Hai Bà Trưng, Hà Nội",
+      "summary": "Cư dân chung cư phản ánh thang máy kẹt nhiều lần trong tuần, ban quản lý chưa có lịch bảo trì.",
+      "tags": ["Cư dân"],
+      "categories": ["cu-dan"],
+      "status": "unverified",
+      "source": { "group": "Hóng biến Hà Nội", "url": "#" },
+      "content": "Tòa nhà mình thang máy số 2 kẹt 3 lần trong tuần, hôm qua bác Lê Văn C ở tầng 15 bị kẹt gần 40 phút. Gọi ban quản lý thì bảo chờ bên bảo trì. Có ai ở cùng tòa thấy vậy không?",
+      "media": [
+        { "id": "vid1", "type": "video", "src": "/mock/video-1.webm", "poster": "/mock/video-1-poster.svg", "width": 640, "height": 360, "redaction": "blurred" }
+      ],
+      "aiSummary": { "text": "Thang máy chung cư kẹt nhiều lần, ban quản lý chậm xử lý." },
+      "archive": { "firstCrawledAt": "2026-12-06T20:20:00+07:00", "lastUpdatedAt": "2026-12-06T21:40:00+07:00", "externalId": "fb_7799002", "originalExists": true },
+      "verifiedLinks": []
+    },
+    {
+      "id": "d3",
+      "state": "draft",
+      "postedAt": "2026-12-06T18:30:00+07:00",
+      "subject": { "name": "Nhà hàng mẫu M", "kind": "Nhà hàng" },
+      "location": "Sơn Trà, Đà Nẵng",
+      "summary": "Du khách tố nhà hàng hải sản tính giá gấp đôi bảng giá niêm yết.",
+      "tags": ["Ẩm thực", "Du lịch"],
+      "categories": ["am-thuc", "du-lich"],
+      "status": "unverified",
+      "source": { "group": "Review Đà Nẵng", "url": "#" },
+      "content": "Gia đình mình ăn ở Nhà hàng mẫu M, bảng giá ghi tôm hùm 1,2 triệu/kg mà lúc tính tiền thành 2,4 triệu/kg. Hỏi thì quản lý bảo giá theo mùa.",
+      "media": [
+        { "id": "img1", "type": "image", "src": "/mock/image-1.svg", "width": 1200, "height": 800, "redaction": "blurred" }
+      ],
+      "aiSummary": { "text": "Nhà hàng bị tố tính giá cao hơn bảng giá niêm yết." },
+      "archive": { "firstCrawledAt": "2026-12-06T19:00:00+07:00", "lastUpdatedAt": "2026-12-06T21:00:00+07:00", "externalId": "fb_7799003", "originalExists": true },
+      "verifiedLinks": []
+    },
+    {
+      "id": "d4",
+      "state": "draft",
+      "postedAt": "2026-12-06T16:45:00+07:00",
+      "subject": null,
+      "location": "Đà Lạt, Lâm Đồng",
+      "summary": "Phản ánh xe khách dừng đón khách dọc đường, chở quá số người quy định.",
+      "tags": ["Giao thông"],
+      "categories": ["giao-thong"],
+      "status": "unverified",
+      "source": { "group": "Hội mê Đà Lạt", "url": "#" },
+      "content": "Chuyến xe tối qua lên Đà Lạt dừng đón thêm khách liên tục, ghế phụ kín lối đi. Tài xế Phạm Văn D bảo ai không chịu thì xuống.",
+      "media": [],
+      "aiSummary": { "text": "Xe khách bị phản ánh chở quá số người quy định." },
+      "archive": { "firstCrawledAt": "2026-12-06T17:00:00+07:00", "lastUpdatedAt": "2026-12-06T20:30:00+07:00", "externalId": "fb_7799004", "originalExists": true },
+      "verifiedLinks": []
+    },
+    {
+      "id": "d5",
+      "state": "rejected",
+      "postedAt": "2026-12-05T10:15:00+07:00",
+      "subject": null,
+      "location": "Thủ Đức, TP.HCM",
+      "summary": "Bài hỏi đáp về lịch cắt điện khu dân cư, không phải sự việc tranh cãi.",
+      "tags": ["Cư dân"],
+      "categories": ["cu-dan"],
+      "status": "unverified",
+      "source": { "group": "Cư dân Thủ Đức", "url": "#" },
+      "content": "Cho mình hỏi khu phố 4 tuần này có lịch cắt điện không ạ?",
+      "media": [],
+      "aiSummary": { "text": "Câu hỏi về lịch cắt điện." },
+      "archive": { "firstCrawledAt": "2026-12-05T11:00:00+07:00", "lastUpdatedAt": "2026-12-05T11:00:00+07:00", "externalId": "fb_7799005", "originalExists": true },
+      "verifiedLinks": []
+    }
+  ]
+}

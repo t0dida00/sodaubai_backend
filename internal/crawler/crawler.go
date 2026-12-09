@@ -1,0 +1,364 @@
+// Package crawler is the worker that reads the tracked Facebook groups and
+// stores their posts as drafts for the editors to review.
+//
+// One pass (Service.RunOnce): for every active channel that has an active
+// account and is due, open the group with that account's own browser profile,
+// read the feed, and insert today's posts (Vietnam time) not stored yet; older
+// posts are left out. A post is stored exactly
+// as written; the poster's name, avatar and profile are never read.
+//
+// Accounts follow the bot account rules (internal/bot): the database only names
+// the profile (secret_ref); the session lives in that profile on this machine
+// and was created by a person logging in (Chrome.Login). When Facebook asks the
+// account to verify itself or to log in again, the crawler marks the account
+// and stops using it until an editor activates it again. It never switches
+// accounts and never tries to get around a block.
+package crawler
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"dramadar-backend/internal/automation"
+	"dramadar-backend/internal/db/sqlc"
+	"dramadar-backend/internal/mediastore"
+	"dramadar-backend/internal/notify"
+	"dramadar-backend/internal/post"
+	"dramadar-backend/internal/setting"
+	"dramadar-backend/internal/textmatch"
+)
+
+// Version is reported with the worker's heartbeat.
+const Version = "0.1.0"
+
+// Messages shown to editors next to a stopped account (admin UI, Vietnamese).
+const (
+	checkpointMessage = "Facebook asked to verify the account (checkpoint). Resolve it on the account, then activate it again."
+	failedMessage     = "Could not crawl the channel (browser or connection error). See the server log for the reason."
+	loggedOutMessage  = "The login session expired. Log in again on the crawler machine, then activate the account again."
+)
+
+// Service runs crawl passes.
+type Service struct {
+	pool     *pgxpool.Pool
+	browser  Browser
+	logger   *slog.Logger
+	profiles string
+	workerID string
+	// now is the clock that decides which posts are from today.
+	now func() time.Time
+	// wake lets a crawl an editor asked for start the next pass at once.
+	wake chan struct{}
+	// Notify tells the editors when an account is stopped; nil sends nothing.
+	Notify *notify.Service
+	// busy is held while a browser is open: one at a time, since a profile
+	// cannot be opened twice and the pace must stay that of one reader.
+	busy sync.Mutex
+}
+
+// NewService creates a Service. profiles is the directory holding one browser
+// profile per account, named by the account's secret_ref.
+func NewService(pool *pgxpool.Pool, browser Browser, logger *slog.Logger, profiles, workerID string) *Service {
+	return &Service{pool: pool, browser: browser, logger: logger, profiles: profiles, workerID: workerID, now: time.Now, wake: make(chan struct{}, 1)}
+}
+
+// Result sums up one pass.
+type Result struct {
+	// Channels read successfully.
+	Channels int
+	// Found is the number of today's posts read; New the number stored as drafts.
+	Found, New int
+	// Failed counts the channels that could not be read.
+	Failed int
+}
+
+// Heartbeat marks the worker as alive in the admin UI.
+func (s *Service) Heartbeat(ctx context.Context) error {
+	return automation.NewRecorder(s.pool).Heartbeat(ctx, s.workerID, "crawler", Version)
+}
+
+// DefaultScrolls is how many times a feed is scrolled unless told otherwise.
+const DefaultScrolls = 5
+
+// DefaultProfileDir is dir, or ~/.dramadar/crawler-profiles when dir is empty.
+func DefaultProfileDir(dir string) (string, error) {
+	if dir != "" {
+		return dir, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".dramadar", "crawler-profiles"), nil
+}
+
+// ProfileDir is where the browser profile of a secret lives. The name must
+// stay inside the profiles directory.
+func ProfileDir(profiles, secretRef string) (string, error) {
+	if secretRef == "" || strings.Contains(secretRef, "..") || filepath.IsAbs(secretRef) {
+		return "", fmt.Errorf("invalid secret name %q", secretRef)
+	}
+	return filepath.Join(profiles, filepath.FromSlash(secretRef)), nil
+}
+
+// RunOnce crawls once every channel that is due or that an editor asked for
+// (RequestCrawl). With groupID it crawls that channel only, whether it is due
+// or not. It does nothing while the crawler is paused
+// in the settings.
+func (s *Service) RunOnce(ctx context.Context, groupID *string) (Result, error) {
+	var res Result
+	s.busy.Lock()
+	defer s.busy.Unlock()
+	settings, err := setting.NewService(s.pool).Get(ctx)
+	if err != nil {
+		return res, err
+	}
+	if !settings.AutomationEnabled || !settings.CrawlEnabled {
+		s.logger.Info("crawl paused in the settings")
+		return res, nil
+	}
+
+	q := sqlc.New(s.pool)
+	targets, err := q.ListCrawlTargets(ctx, sqlc.ListCrawlTargetsParams{GroupID: groupID, OnlyDue: groupID == nil, At: s.now(), StartHour: ScheduleStartHour})
+	if err != nil {
+		return res, err
+	}
+	stopped := map[int64]bool{} // accounts stopped during this pass
+
+	for _, t := range targets {
+		if err := ctx.Err(); err != nil {
+			return res, err
+		}
+		if t.BotStatus != sqlc.BotStatusActive || stopped[t.BotID] {
+			s.logger.Info("channel skipped: its account is not active", "group", t.ID, "bot", t.BotLabel)
+			continue
+		}
+		found, added, runErr, err := s.run(ctx, q, t)
+		if err != nil {
+			return res, err
+		}
+		if runErr != nil {
+			res.Failed++
+			var stop stopError
+			stopped[t.BotID] = errors.As(runErr, &stop)
+			continue
+		}
+		res.Channels++
+		res.Found += found
+		res.New += added
+	}
+	return res, nil
+}
+
+// run crawls one channel and records it as a run. runErr is why the crawl
+// failed (the account is stopped when it is a stopError); err is a failure to
+// record it.
+func (s *Service) run(ctx context.Context, q *sqlc.Queries, t sqlc.ListCrawlTargetsRow) (found, added int, runErr, err error) {
+	rec := automation.NewRecorder(s.pool)
+	runID, err := rec.Start(ctx, "crawl", &t.ID, nil, &t.BotID)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	found, added, runErr = s.crawl(ctx, q, t)
+	// A crawl an editor asked for is over now, whatever its outcome.
+	if err := q.ClearCrawlRequest(context.WithoutCancel(ctx), t.ID); err != nil {
+		return 0, 0, runErr, err
+	}
+	status, message := "succeeded", (*string)(nil)
+	if runErr != nil {
+		status = "failed"
+		// Shown to editors: the platform's stop reason, or a general note (the details are in the log).
+		text := failedMessage
+		message = &text
+		var stop stopError
+		if errors.As(runErr, &stop) {
+			text = stop.message
+			if err := q.StopBot(ctx, sqlc.StopBotParams{ID: t.BotID, Status: stop.status, Message: &stop.message}); err != nil {
+				return 0, 0, runErr, err
+			}
+			s.Notify.Once(context.WithoutCancel(ctx), fmt.Sprintf("bot-stopped:%d:%d", t.BotID, runID), fmt.Sprintf("Bot “%s” stopped while crawling “%s”: %s", t.BotLabel, t.Name, stop.message), "/admin/bots")
+		}
+		s.logger.Error("crawl failed", "group", t.ID, "bot", t.BotLabel, "err", runErr)
+	} else {
+		s.logger.Info("crawled", "group", t.ID, "bot", t.BotLabel, "found", found, "new", added)
+	}
+	// The run is finished even when the pass was cancelled meanwhile.
+	err = rec.Finish(context.WithoutCancel(ctx), runID, status, found, added, message)
+	return found, added, runErr, err
+}
+
+// stopError: the platform stopped the account; the crawler stops using it.
+type stopError struct {
+	status  sqlc.BotStatus
+	message string
+}
+
+func (e stopError) Error() string { return e.message }
+
+func (s *Service) crawl(ctx context.Context, q *sqlc.Queries, t sqlc.ListCrawlTargetsRow) (found, added int, err error) {
+	// The logged-in browser only ever opens a Facebook group, whatever an editor typed
+	if !IsGroupURL(t.Url) {
+		return 0, 0, fmt.Errorf("channel address %q is not a Facebook group (https://www.facebook.com/groups/…)", t.Url)
+	}
+	dir, err := ProfileDir(s.profiles, t.SecretRef)
+	if err != nil {
+		return 0, 0, err
+	}
+	page, err := s.browser.Fetch(ctx, dir, feedURL(t.Url))
+	if err != nil {
+		return 0, 0, err
+	}
+	switch page.State {
+	case PageCheckpoint:
+		return 0, 0, stopError{status: sqlc.BotStatusCheckpoint, message: checkpointMessage}
+	case PageLoggedOut:
+		return 0, 0, stopError{status: sqlc.BotStatusError, message: loggedOutMessage}
+	}
+
+	items := postedToday(Extract(page.Payloads), s.now())
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		qtx := q.WithTx(tx)
+		for _, it := range items {
+			ok, err := store(ctx, qtx, t, it)
+			if err != nil {
+				return fmt.Errorf("post %s: %w", it.ExternalID, err)
+			}
+			if ok {
+				added++
+			}
+		}
+		if err := qtx.MarkChannelCrawled(ctx, t.ID); err != nil {
+			return err
+		}
+		return qtx.MarkBotUsed(ctx, t.BotID)
+	})
+	if err != nil {
+		return 0, 0, err
+	}
+	return len(items), added, nil
+}
+
+// IsGroupURL reports whether raw is the https address of a Facebook group: the
+// only kind of page the crawler opens with an account's session.
+func IsGroupURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return (host == "facebook.com" || host == "www.facebook.com" || host == "m.facebook.com" || host == "web.facebook.com") &&
+		strings.HasPrefix(u.Path, "/groups/") && len(u.Path) > len("/groups/")
+}
+
+// postedToday keeps the posts written on the same day as now, in Vietnam time
+// (the app's "today"). Older posts in the feed are not stored: a crawl only
+// brings in the day's posts.
+func postedToday(items []Item, now time.Time) []Item {
+	year, month, day := post.InVietnam(now).Date()
+	today := items[:0:0]
+	for _, it := range items {
+		if y, m, d := post.InVietnam(it.PostedAt).Date(); y == year && m == month && d == day {
+			today = append(today, it)
+		}
+	}
+	return today
+}
+
+// store inserts one post as a draft; false when it was already stored.
+func store(ctx context.Context, q *sqlc.Queries, t sqlc.ListCrawlTargetsRow, it Item) (bool, error) {
+	id := "fb-" + it.ExternalID
+	summary := Title(it.Text)
+	hash := sha256.Sum256([]byte(it.Text))
+	searchText := post.SearchText(post.Post{Summary: summary, Source: post.Source{Group: t.Name}})
+	n, err := q.InsertCrawledPost(ctx, sqlc.InsertCrawledPostParams{
+		ID: id, GroupID: t.ID, ExternalID: it.ExternalID, Url: postURL(t.Url, it.ExternalID),
+		PostedAt: it.PostedAt, Summary: summary, Content: it.Text, ContentHash: hex.EncodeToString(hash[:]),
+		SearchFolded: textmatch.Fold(searchText), Author: it.Author,
+	})
+	if err != nil {
+		return false, err
+	}
+	if n == 0 { // already stored: only a missing author is added
+		if it.Author == "" {
+			return false, nil
+		}
+		return false, q.FillCrawledAuthor(ctx, sqlc.FillCrawledAuthorParams{ID: id, Author: it.Author})
+	}
+	// Photos first, then videos, as addresses of the platform; the media store copies the files later.
+	// Only addresses on the platform's media servers are kept: a page cannot make the site load another host.
+	it.Images = slices.DeleteFunc(it.Images, func(img Image) bool { return !mediastore.IsSourceURL(img.URL) })
+	it.Videos = slices.DeleteFunc(it.Videos, func(v Video) bool { return !mediastore.IsSourceURL(v.URL) })
+	for i, img := range it.Images {
+		if err := q.InsertCrawledMedia(ctx, sqlc.InsertCrawledMediaParams{
+			PostID: id, ID: fmt.Sprintf("img%d", i+1), Position: int32(i), Type: "image", Src: img.URL,
+			Width: int32(img.Width), Height: int32(img.Height),
+		}); err != nil {
+			return false, err
+		}
+	}
+	for i, vid := range it.Videos {
+		var poster *string
+		if vid.Poster != "" && mediastore.IsSourceURL(vid.Poster) {
+			poster = &vid.Poster
+		}
+		if err := q.InsertCrawledMedia(ctx, sqlc.InsertCrawledMediaParams{
+			PostID: id, ID: fmt.Sprintf("vid%d", i+1), Position: int32(len(it.Images) + i), Type: "video", Src: vid.URL,
+			Poster: poster, Width: int32(vid.Width), Height: int32(vid.Height),
+		}); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// feedURL is the group's feed with the newest posts first.
+func feedURL(groupURL string) string {
+	sep := "?"
+	if strings.Contains(groupURL, "?") {
+		sep = "&"
+	}
+	return groupURL + sep + "sorting_setting=CHRONOLOGICAL"
+}
+
+// postURL is the address of a post of a group.
+func postURL(groupURL, externalID string) string {
+	base, _, _ := strings.Cut(groupURL, "?")
+	return strings.TrimRight(base, "/") + "/posts/" + externalID + "/"
+}
+
+// TitleLength is the most characters of a crawled post's first line kept as its title.
+const TitleLength = 120
+
+// Title is the provisional title of a crawled post: its first line, cut at a
+// word. Editors rewrite it on the review screen (AI titles are not built yet).
+func Title(text string) string {
+	line := ""
+	for l := range strings.SplitSeq(text, "\n") {
+		if line = strings.Join(strings.Fields(l), " "); line != "" {
+			break
+		}
+	}
+	if utf8.RuneCountInString(line) <= TitleLength {
+		return line
+	}
+	cut := string([]rune(line)[:TitleLength])
+	if i := strings.LastIndex(cut, " "); i > TitleLength/2 {
+		cut = cut[:i]
+	}
+	return strings.TrimRight(cut, " ,.;:-") + "…"
+}

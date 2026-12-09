@@ -1,0 +1,187 @@
+# Sổ Đầu Bài (Sodaubai) backend — architecture
+
+The Go API behind Sổ Đầu Bài (Sodaubai; formerly Dramadar, the name the Go module and folder still carry): it crawls "drama" posts (accusations, controversies, breaking news) from the tracked social media groups, labels and analyzes them, lets editors review them, and serves the published ones. One Go module, PostgreSQL. The UI is a separate service, the Next.js app in `../dramarada` (it has its own `CLAUDE.md`); browsers never call this API directly, only that app's server does.
+
+`README.md` holds the reference details (every endpoint, env variable and rule). This file is the map and the rules to work by.
+
+## Commands
+
+```bash
+make db-up       # Postgres in docker compose, port 55432
+make migrate     # apply pending migrations
+make run         # API on :8080 with the crawler (CRAWLER_ENABLED=true); reads .env
+make generate    # sqlc: after editing internal/db/queries/*.sql or a migration
+make lint        # gofmt + go vet
+make test        # go test -race ./... (needs make db-up; each test gets a fresh migrated database)
+make seed        # DEV ONLY: resets the database with the frontend's mock data
+make editor EMAIL=… NAME=…   # create an editor account
+make crawler-login BOT="…"   # log a bot account in, in a browser window
+make crawl [GROUP=<id>]      # one crawl pass, as a separate process
+```
+
+After every change: `make lint` and `make test` must pass. After a change to SQL or a migration: `make generate` first.
+
+`.env` (git-ignored, mode 600) holds local secrets and settings; the Makefile exports it. Never print, log or commit its values.
+
+## Stack
+
+- **Go** (standard `net/http` with `ServeMux` patterns; no web framework), `log/slog` JSON logs.
+- **PostgreSQL** through **pgx**; queries are written in SQL (`internal/db/queries/*.sql`) and compiled by **sqlc** into `internal/db/sqlc` (generated: never edit by hand).
+- **goose** migrations, embedded (`internal/db/migrations/NNNNN_name.sql`, currently 00001–00020). A schema change is always a new migration, never an edit of an applied one.
+- **Chrome** (driven by the crawler) for the Facebook session; **TypeSafe Jev** (relevance) and a **Hugging Face** hosted model (analysis) over plain HTTPS clients (`internal/jev`, `internal/hf`).
+
+## Structure
+
+Packages are organized **by feature**. Dependencies point one way: `cmd → api → features → httpx/db`.
+
+```
+cmd/
+├─ api/          # the HTTP API and every background loop; wiring only, no logic
+├─ crawler/      # the crawler as its own process: `login`, `run` (never together with CRAWLER_ENABLED on one machine)
+├─ editor/       # create editor accounts / reset passwords
+├─ migrate/      # apply migrations          seed/  # dev only: load testdata/mock
+internal/
+├─ config/       # env → Config (validated)
+├─ server/       # http.Server lifecycle, graceful shutdown
+├─ api/          # root handler: mounts every feature under /api/v1; contract tests against testdata/golden
+├─ httpx/        # Router (prefix), JSON/Error/Respond, Problem errors, Logging/Recover middleware
+├─ db/           # pgx pool, migrations/, queries/ → sqlc/, dbtest/ (fresh database per test)
+│
+│  # public API
+├─ post/         # list/search, detail (content, author, media with fallback addresses), related, ids
+├─ textmatch/    # Vietnamese keyword matching (port of the frontend's src/lib/text.ts)
+├─ group/        # GET /meta: tracked groups, last update, topics that have posts, keywords from posts
+├─ searchlog/    # anonymous search keywords: POST /search-log, top keywords, retention purge
+├─ keyword/      # post_keywords (subjects and places of published posts, home keywords) + keyword_clicks: POST /keyword-clicks
+├─ takedown/     # takedown requests: POST /takedown-requests (public form), admin list and decisions, 90-day purge
+├─ mediastore/   # our own copies of crawled images/videos; GET /media/{key}
+├─ health/
+│
+│  # admin API (Bearer session)
+├─ auth/         # editors, password login, sessions, login rate limit, Require middleware
+├─ review/       # posts by state with filters, manual drafts, edit, state changes, news links, audit log, purge of rejected posts
+├─ dashboard/    # numbers, alerts, charts, review queue
+├─ channel/      # tracked groups ("kênh nguồn"): list/add/edit/pause, crawl state
+├─ newssource/   # news sites ("kênh báo chí")
+├─ bot/          # crawler accounts: label + secret name only
+├─ automation/   # worker heartbeats + pipeline runs (Recorder)
+├─ setting/      # runtime settings (key/value jsonb merged with defaults)
+├─ monitor/      # Monitor: crawl log (automation_runs) + activity log (audit_log), read only
+├─ notify/       # Telegram messages to the editors, each event once (notifications_sent)
+├─ alerts/       # every 5 min: channels failing 3 crawls in a row, relevant drafts about to expire → notify
+│
+│  # ingestion
+├─ crawler/      # Facebook group feed → drafts; schedule, "Quét ngay" queue, bot login
+├─ classifier/   # relevance label of new drafts, with jev/
+├─ analysis/     # duplicates, topics, location, participants of new drafts, with hf/
+└─ seed/         # loads mock data (cmd/seed and tests)
+testdata/        # mock data + golden responses exported from the frontend's mock API
+tools/export-mock/   # regenerates testdata from a running frontend
+data/            # local media store (git-ignored)
+```
+
+Adding a feature: `internal/<feature>/` with `model.go` (JSON types), `service.go` (rules), `store.go` when it needs one, `handler.go` (`Register(r *httpx.Router, …)`: parse, call the service, respond), tests next to each file; SQL in `internal/db/queries/<feature>.sql`; mount it in `internal/api/api.go` and build it in `cmd/api`. Split a package into files as it grows, not into sub-packages.
+
+## A post's life
+
+```
+crawler ──► posts (state draft) + media rows (the source's addresses)
+              │
+                            ├─ classifier  (every 15s)   posts.relevance = relevant | irrelevant | unknown
+              ├─ analysis    (every 15min) duplicate_of, categories + tags, location, participants
+              ▼
+editor (admin API): publish │ reject (deleted for good after 48h) │ later: take down (state removed)
+              ▼
+public API: only state = published
+              └─ mediastore (every 30s) copies the published post's images/videos → media.stored_key
+```
+
+A crawled post is **one row** in `posts` (no separate raw table since `00009_merge_raw_posts`). States and allowed changes live in `internal/review` (mirrored by `STATE_TRANSITIONS` in the frontend).
+
+### Background loops (all started in `cmd/api/main.go`)
+
+| Loop | When it runs | Needs | What it does |
+|---|---|---|---|
+| `crawler.Loop` | checked every minute | `CRAWLER_ENABLED=true`, Chrome, a logged-in bot | Crawls the channels that are due, and at once the ones asked for with "Quét ngay" |
+| `mediastore.Loop` | every 30s; sweep hourly | `MEDIA_DIR` not `off` | Downloads the media of **published** posts not copied yet; deletes files of deleted posts |
+| `classifier.Loop` | every 15s | `TYPESAFE_API_KEY` | Labels drafts not judged yet |
+| `analysis.Loop` | at start, then every 15 min | `HF_TOKEN` | Duplicates, then topics/location/participants |
+| `review.RejectStaleLoop` | every 10 min | — | Rejects crawled drafts no editor handled within 24 hours |
+| `review.PurgeRejectedLoop` | hourly | — | Deletes posts rejected more than 48 hours ago |
+| `searchlog.PurgeLoop`, `keyword.PurgeLoop` | every 6h | — | Delete search keywords and keyword clicks past the retention setting |
+| `alerts.Loop` | every 5 min | `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` | Telegram: channels failing 3 crawls in a row, relevant drafts expiring within 4h (at most every 2h) |
+| `takedown.PurgeLoop` | daily | — | Deletes takedown requests 90 days after they were handled |
+
+### Crawler (`internal/crawler`)
+
+- A person logs each bot account in, in a visible Chrome window (`make crawler-login` or the admin's "Đăng nhập"); the session stays in the profile folder on this machine (`~/.dramadar/crawler-profiles`).
+- **Schedule**: every day the first crawl is at **07:00 Vietnam time** (`ScheduleStartHour`), then one every `tracked_groups.crawl_interval` (60 minutes by default, set per channel in the admin) counted from that hour, until midnight. Nothing is scheduled between midnight and 07:00; a crawl an editor asked for (`crawl_requested_at`) runs at any hour. The rule is in SQL: `ListCrawlTargets`.
+- A pass opens the group feed newest first, reads the posts from the JSON the page loads (`Extract`: text, time, author's name, photos, videos given as a plain file address) and inserts the new ones as drafts (`fb-<post id>`; unique per group and post, so crawling again never duplicates; a post stored without an author gets it when seen again).
+- **Only posts written today** (Vietnam time) are stored (`postedToday`); older posts in the feed are never stored.
+- On a checkpoint or a logged-out session the account is marked and the crawler **stops**; it never switches accounts or works around the block.
+
+### Media store (`internal/mediastore`)
+
+A media item has two addresses: `src` (the source's own, used first by the pages) and `fallbackSrc` / `fallbackPoster` (our copy, used when the source's address no longer works; left out until the copy exists).
+
+- **Only published posts get a copy** (decided 2026-12-08): drafts and rejected posts never do; a post's media is copied within about 30 seconds of its publication.
+- Downloads are plain HTTPS requests **without any account or cookie**, only from the platforms' media hosts (`SourceHosts`, also checked on redirects), image/video content types only, size-limited, 3 tries (`media.store_attempts`, `store_error`).
+- Files go to `MEDIA_DIR` (default `data/media`) under a random name (`media.stored_key`). `Store` is the interface an S3/R2 bucket would implement; **only the local folder (`Dir`) exists**.
+- `GET /media/{key}` serves a file only while a post that is **not taken down** points at it. `MEDIA_PUBLIC_URL` (default `/api/media`, the frontend's proxy) is the base of the fallback addresses.
+
+### Classifier and analysis
+
+- **Classifier** (`internal/classifier` + `internal/jev`): asks Jev three yes/no questions about a draft's text: drama? breaking news? does it concern Vietnam (about Vietnamese people, in Vietnam or abroad, or something that happened in Vietnam)? A post is `relevant` when it is drama or news (either ≥ 0.7) **and** concerns Vietnam (≥ 0.7); `irrelevant` when it is clearly neither drama nor news (both ≤ 0.3) or clearly does not concern Vietnam (≤ 0.3); else `unknown`. No probability is stored.
+- **Analysis** (`internal/analysis` + `internal/hf`): duplicates by word-triple overlap (≥ 0.85 the same, 0.2–0.85 **Jev** decides when `TYPESAFE_API_KEY` is set (a duplicate only when its probability is ≥ 0.7; `analysis.JevReposts`), otherwise the Hugging Face model; a post is compared only with the posts written **the same day**, Vietnam time, decided 2026-12-08) → `duplicate_of`, and the duplicate is **removed**: rejected at once by the system and hidden from the admin lists, then deleted like any rejected post 48 hours later (its row stays until then so the crawler does not store the same post again while it is in the feed); then topics (known ids only, at most 3), location and participants (names that occur in the text). A field without information stays empty; a field an editor filled is never overwritten.
+- Both send **only the post's text** to the outside service, and only label or fill fields: nothing is published or rejected by them.
+- Not built: a Title agent (the title is the post's first line), AI summaries (`ai_summary` exists but stays empty), the press-link checker, crawlers for other platforms, S3/R2 storage.
+
+## Rules that must hold
+
+- **Bot accounts**: store only a label, the account's name or profile link, and `secret_ref` (the *name* of the secret on the crawler host). Never ask for, accept, log or store cookies or passwords.
+- **No evasion**: no proxy rotation, no captcha solving, no fingerprint spoofing, no working around a checkpoint.
+- **Posts are published exactly as crawled** (decided 2026-12-07): `content` and media are never edited, redacted or blurred; editors cannot change the text (`PUT /admin/posts/:id` has no `content`).
+- **Author** (decided 2026-12-08): the poster's **name** is stored (`posts.author`) and returned to editors and in the public post detail. The avatar and the profile address are never read or stored.
+- **Participants** are for editors only: never in the public API.
+- **Notifications** (`internal/notify`): set up in the admin's settings (`telegramEnabled`, `telegramChatId`, `siteUrl`; the bot token in its own row `telegramBotToken`, written by `PUT /admin/settings/telegram-token`, never returned, only `telegramTokenSet`); the `TELEGRAM_*` / `ADMIN_BASE_URL` env variables stand in for what is not saved. Read at every send, so changes apply without a restart; `POST /admin/settings/telegram-test` sends a test. Never log the token. Messages carry counts, channel/bot names and admin links (`ADMIN_BASE_URL`), **never a post's text or the names of people in it or of a requester**. Events: a bot stopped (sent by the crawler in `cmd/api`; the separate `cmd/crawler` sends none), a channel failing 3 times in a row, relevant drafts expiring, a new takedown request. Each event once (`notifications_sent`).
+- **Taking a post down needs a reason** (`review.RemovalReasons`: request, false, privacy, legal, duplicate, other — "other" needs a note): `posts.removal_reason` / `removal_note`, cleared when the post leaves `removed`, recorded in the audit details.
+- **Takedown requests** come only from the public form (no manual entry) and store only what the person typed (name, contact, relation, reason), no IP or cookie; deleted 90 days after being handled. Taking the post down is the ordinary state change.
+- **Keyword clicks** are keyword + day counts only (`keyword_clicks`), only for keywords in `post_keywords`.
+- **Stale drafts** (decided 2026-12-08): a crawled draft (`origin = 'ai'`) that no editor touched for 24 hours (`review.DraftPatience`: no edit, news link or state change since the crawl or the last action) is rejected by the system: `reviewed_by` NULL and an `audit_log` row without an editor (`details.auto`). Manual drafts are never rejected this way.
+- **Removed and rejected content**: a taken-down post leaves the public API and its stored media stops being served; a rejected post is deleted with its media and links after 48 hours (`review.RejectedRetention`).
+- **Search log**: keyword and time only. No IP, cookie or user id. A visitor's keyword counts once a minute (`searchlog.RepeatWindow`): the address is kept in memory for that minute only.
+- **Abuse protection** (`internal/httpx`: `Gate`, `RateLimit`, `SecureHeaders`; `api.Security`): the API listens on `127.0.0.1` by default (`HOST`); with `INTERNAL_TOKEN` every call but `/health` needs `X-Internal-Token`, and only then is `X-Client-IP` believed (a call naming no visitor is the frontend's own: cached reads, build-time prerendering; not limited). Rate limits per client: public reads, `POST /search-log`, `POST /admin/login` (`RATE_LIMIT_*`); editors' own requests are not limited. Without a token a loopback caller is the frontend speaking for everyone and is not limited per request. Failed logins are throttled per client+email and per email (`auth/limiter.go`), counted before the password check. A password change ends the editor's sessions. Visitor addresses are only used in memory for the limits: never stored or logged.
+- **Crawler targets**: the logged-in browser only opens `https://*.facebook.com/groups/…` (`crawler.IsGroupURL`), and only media addresses on `mediastore.SourceHosts` are stored (`mediastore.IsSourceURL`).
+- **Do not add back**: a confidence score (`aiConfidence`, dropped in `00004`), severity or score (`00006`), reaction/comment/share counts (`engagement`).
+- **Outside services** get the post's text only: no media, links, group names, or anything about editors.
+
+## Contract with the frontend
+
+- The public JSON types mirror `../dramarada/src/types/post.ts`, the admin ones `src/types/admin.ts`. Change both sides together.
+- The frontend's mock (`src/server/mock/query.ts`, `src/lib/text.ts`) is the **reference implementation** of the public API. `internal/api` seeds `testdata/mock` and requires this API to answer exactly like `testdata/golden` (324 list queries, every post detail, meta).
+- When a public rule or the mock data changes, change it on both sides, then regenerate the golden files from a frontend running **on its mock** (no `BACKEND_URL`):
+
+  ```bash
+  cd ../dramarada && npm run build && USE_MOCK_DATA=1 BACKEND_URL= npx next start -p 3100
+  go run ./tools/export-mock -base http://localhost:3100 -out testdata
+  ```
+
+- A field that only this API has (e.g. `fallbackSrc`) is `omitempty`, so the golden files stay comparable.
+- Defaults shared with the frontend: list `range` defaults to `7d` (`post.DefaultQuery`), page size 10, `group.HomeKeywords = 5`, `review.ExpiringWithin = 4h`, `review.DraftPatience = 24h`.
+- `post_keywords` must stay in step with the published posts: `keyword.Refresh` runs in the transaction of every change to a published post (`review.inTx`), after seeding, and at API start.
+
+## Conventions
+
+- **Language**: code comments, docs, logs and test messages in **English**. Messages returned to the UI (`{"error": …}`): **Vietnamese** on the public API (posts, meta, search log, media, the takedown form) and in the shared `httpx` messages (bad request, not found, rate limit, internal error); **English** on the admin API (`/admin/*`: login, review, channels, bots, news sites, settings, takedown handling, crawler buttons, monitor), in the crawler's stop reasons shown to editors, and in the Telegram notifications (decided 2026-12-08: the admin UI is in English; it translates the shared `httpx` messages itself). Admin terms: the `removed` state reads "Revoked", takedown requests "Revoke requests". Removal reasons and topic names stay Vietnamese.
+- Every route lives under `/api/v1` (`api.Prefix`), declared relative to it: `r.Handle(http.MethodGet, "/posts/{id}", h)`.
+- Responses go through `httpx.JSON` / `httpx.Error` / `httpx.Respond`. Expected failures are `httpx.Problem`s (`Invalid`, `NotFound`, `Conflict`) with a message for the user (Vietnamese or English as above); anything else is logged and answered `500` without internal details.
+- Times are RFC 3339 in Vietnam time (`post.InVietnam`); "today" is the calendar day in `Asia/Ho_Chi_Minh`.
+- Services take a `now func() time.Time` where time matters, so tests can pin it.
+- Empty lists are `[]` in JSON, never `null` (`nonNil`).
+- A background loop logs a failed pass and tries the next one; it never crashes the API.
+
+## Tests
+
+- `*_test.go` next to the code. Database tests use `dbtest.New(t)`: a fresh migrated database per test, skipped without `TEST_DATABASE_URL` (so always run through `make test`).
+- Outside services are faked: `httptest` servers for Jev, Hugging Face and media sources; a `Browser` fake for Chrome. Tests never reach Facebook or an AI service.
+- `internal/api/api_test.go` is the contract test against `testdata/golden`.
