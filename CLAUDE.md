@@ -53,7 +53,7 @@ internal/
 ├─ textmatch/    # Vietnamese keyword matching (port of the frontend's src/lib/text.ts)
 ├─ group/        # GET /meta: tracked groups, last update, topics that have posts, keywords from posts
 ├─ searchlog/    # anonymous search keywords: POST /search-log, top keywords, retention purge
-├─ keyword/      # post_keywords (subjects and places of published posts, home keywords) + keyword_clicks: POST /keyword-clicks
+├─ keyword/      # post_keywords (first subject kind of each published post: the home page's "Đang hot") + keyword_clicks: POST /keyword-clicks
 ├─ takedown/     # takedown requests: POST /takedown-requests (public form), admin list and decisions, 90-day purge
 ├─ postrequest/  # posts suggested by the public ("Đề xuất vụ việc"): POST /post-requests (link, optional note/name/email), admin list (paged) and bulk decisions; anti-spam: 10/visitor/day, 500 open at most, a waiting link kept once, a hidden `website` trap field, one Telegram notice an hour; dismissed after 24h, purged 48h after handling
 ├─ mediastore/   # our own copies of crawled images/videos; GET /media/{key}

@@ -25,17 +25,16 @@ func (q *Queries) ClearPostKeywords(ctx context.Context) error {
 
 const fillPostKeywords = `-- name: FillPostKeywords :exec
 INSERT INTO post_keywords (keyword, kind, posts, latest_post_at)
-SELECT k.text, CASE WHEN min(k.kind) = 0 THEN 'subject' ELSE 'location' END,
-       count(DISTINCT p.id), max(p.posted_at)
+SELECT k.text, 'subject', count(*), max(p.posted_at)
 FROM posts p
-CROSS JOIN LATERAL (VALUES (0, p.subject_name), (1, NULLIF(p.location, ''))) AS k(kind, text)
-WHERE p.state = 'published' AND k.text IS NOT NULL AND k.text <> ''
+CROSS JOIN LATERAL (SELECT btrim(split_part(coalesce(p.subject_kind, ''), ',', 1)) AS text) AS k
+WHERE p.state = 'published' AND k.text <> ''
 GROUP BY k.text
 `
 
-// The subjects and places of the published posts, with the number of posts
-// naming each and the newest of them. A text that is both a subject and a
-// place counts once per post and is a subject.
+// The home page's "Đang hot" keywords: the first kind of each published
+// post's subject ("Shop, Spa" → "Shop"), with the number of posts giving it
+// and the newest of them (the frontend mock's hotKeyword).
 func (q *Queries) FillPostKeywords(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, fillPostKeywords)
 	return err
@@ -44,13 +43,13 @@ func (q *Queries) FillPostKeywords(ctx context.Context) error {
 const listPostKeywords = `-- name: ListPostKeywords :many
 SELECT keyword
 FROM post_keywords
-ORDER BY posts DESC, latest_post_at DESC, (kind = 'location'), keyword COLLATE "C"
+ORDER BY posts DESC, latest_post_at DESC, keyword COLLATE "C"
 LIMIT $1
 `
 
 // Keywords suggested on the home page. Ranked like the frontend mock
 // (src/server/mock/query.ts keywords): by the number of posts, then by the
-// newest post, then subjects before places, then by text in byte order.
+// newest post, then by text in byte order.
 func (q *Queries) ListPostKeywords(ctx context.Context, maxItems int32) ([]string, error) {
 	rows, err := q.db.Query(ctx, listPostKeywords, maxItems)
 	if err != nil {

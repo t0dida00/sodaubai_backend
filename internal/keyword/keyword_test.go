@@ -21,22 +21,24 @@ func TestKeywordsAndClicks(t *testing.T) {
 	}
 	now := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
 	exec(`INSERT INTO tracked_groups (id, name, url) VALUES ('g', 'Nhóm', 'https://example.com/g')`)
-	post := func(id, state, subject, location string, at time.Time) {
+	post := func(id, state, kind string, at time.Time) {
 		t.Helper()
-		var subj *string
-		if subject != "" {
-			subj = &subject
+		var subject, k *string
+		if kind != "" {
+			name := "Chủ thể " + id
+			subject, k = &name, &kind
 		}
-		exec(`INSERT INTO posts (id, group_id, external_id, url, state, posted_at, subject_name, location, summary, content, content_hash,
-		                         verify_status, ai_summary, search_folded, subject_kind)
-		      VALUES ($1, 'g', $1, 'https://example.com/p', $2::post_state, $3, $4, $5, 't', 'c', 'h', 'unverified', '', 't',
-		              CASE WHEN $4::text IS NULL THEN NULL ELSE 'Shop' END)`,
-			id, state, at, subj, location)
+		exec(`INSERT INTO posts (id, group_id, external_id, url, state, posted_at, subject_name, subject_kind, location, summary, content, content_hash,
+		                         verify_status, ai_summary, search_folded)
+		      VALUES ($1, 'g', $1, 'https://example.com/p', $2::post_state, $3, $4, $5, 'Quận 3', 't', 'c', 'h', 'unverified', '', 't')`,
+			id, state, at, subject, k)
 	}
-	post("a", "published", "Shop A", "Quận 3", now.Add(-3*time.Hour))
-	post("b", "published", "", "Quận 3", now.Add(-2*time.Hour))
-	post("c", "published", "Quận 3", "Quận 3", now.Add(-time.Hour)) // both: counted once, a subject
-	post("d", "draft", "Shop nháp", "Hà Nội", now)                  // not public
+	// The first kind of each published post's subject; places no longer count
+	post("a", "published", "Spa", now.Add(-3*time.Hour))
+	post("b", "published", " Shop online , Spa", now.Add(-2*time.Hour))
+	post("c", "published", "Shop online", now.Add(-time.Hour))
+	post("e", "published", "", now)      // no subject: no keyword
+	post("d", "draft", "Shop nháp", now) // not public
 
 	q := sqlc.New(pool)
 	if err := Refresh(ctx, q); err != nil {
@@ -46,30 +48,29 @@ func TestKeywordsAndClicks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"Quận 3", "Shop A"}; !slices.Equal(got, want) {
+	if want := []string{"Shop online", "Spa"}; !slices.Equal(got, want) {
 		t.Errorf("keywords = %v, want %v", got, want)
 	}
 	var posts int
-	var kind string
-	if err := pool.QueryRow(ctx, `SELECT posts, kind FROM post_keywords WHERE keyword = 'Quận 3'`).Scan(&posts, &kind); err != nil || posts != 3 || kind != "subject" {
-		t.Errorf("Quận 3: %d posts, %s, %v", posts, kind, err)
+	if err := pool.QueryRow(ctx, `SELECT posts FROM post_keywords WHERE keyword = 'Shop online'`).Scan(&posts); err != nil || posts != 2 {
+		t.Errorf("Shop online: %d posts, %v", posts, err)
 	}
 
 	svc := NewService(pool, func() time.Time { return now })
 	for range 3 {
-		if ok, err := svc.Click(ctx, " Quận 3 "); !ok || err != nil {
+		if ok, err := svc.Click(ctx, " Shop online "); !ok || err != nil {
 			t.Fatalf("click = %v, %v", ok, err)
 		}
 	}
-	if ok, _ := svc.Click(ctx, "Shop A"); !ok {
-		t.Error("click on Shop A not counted")
+	if ok, _ := svc.Click(ctx, "Spa"); !ok {
+		t.Error("click on Spa not counted")
 	}
 	// Not a keyword of the published posts: ignored
 	if ok, _ := svc.Click(ctx, "Shop nháp"); ok {
 		t.Error("a draft's keyword was counted")
 	}
 	top, err := svc.Top(ctx, 7, 10)
-	if err != nil || len(top) != 2 || top[0] != (Count{"Quận 3", 3}) || top[1] != (Count{"Shop A", 1}) {
+	if err != nil || len(top) != 2 || top[0] != (Count{"Shop online", 3}) || top[1] != (Count{"Spa", 1}) {
 		t.Errorf("top = %+v, %v", top, err)
 	}
 	// One row per keyword and day

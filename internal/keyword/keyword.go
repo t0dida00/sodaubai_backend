@@ -1,5 +1,5 @@
-// Package keyword keeps the keywords taken from the published posts (their
-// subjects and places, table post_keywords) and counts the clicks on the ones
+// Package keyword keeps the keywords taken from the published posts (the first
+// kind of each post's subject, table post_keywords: the home page's "Đang hot") and counts the clicks on the ones
 // the home page suggests (keyword_clicks: keyword and day only, no IP, cookie
 // or user id).
 package keyword
