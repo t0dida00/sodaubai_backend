@@ -57,6 +57,9 @@ type Chrome struct {
 	Scrolls int
 	// Path is the Chrome binary; empty to find the installed one.
 	Path string
+	// NoSandbox starts Chrome without its own sandbox. Only for a container,
+	// which is the isolation there and does not let Chrome build its sandbox.
+	NoSandbox bool
 }
 
 // The pause between two scrolls: long enough for the feed to load, and no
@@ -74,6 +77,9 @@ func (c Chrome) start(ctx context.Context, profileDir string, headed bool) (cont
 	}
 	if c.Path != "" {
 		opts = append(opts, chromedp.ExecPath(c.Path))
+	}
+	if c.NoSandbox {
+		opts = append(opts, chromedp.NoSandbox)
 	}
 	allocCtx, cancelAlloc := chromedp.NewExecAllocator(ctx, opts...)
 	tabCtx, cancelTab := chromedp.NewContext(allocCtx)

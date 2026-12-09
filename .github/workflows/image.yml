@@ -27,3 +27,10 @@ jobs:
           tags: |
             ghcr.io/${{ github.repository }}:latest
             ghcr.io/${{ github.repository }}:${{ github.sha }}
+      # The same API with Chromium, for a server that runs the crawler.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.crawler
+          push: true
+          tags: ghcr.io/${{ github.repository }}:crawler

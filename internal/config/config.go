@@ -40,6 +40,9 @@ type Config struct {
 	CrawlerProfileDir string
 	// ChromePath is the Chrome binary (env CHROME_PATH, default: the installed one).
 	ChromePath string
+	// ChromeNoSandbox starts Chrome without its sandbox (env CHROME_NO_SANDBOX,
+	// default false). Only in a container: see the crawler image.
+	ChromeNoSandbox bool
 	// TypeSafeAPIKey is the key of TypeSafe's Jev model (env TYPESAFE_API_KEY).
 	// When set, the API labels new drafts as drama/breaking news or not
 	// (internal/classifier); when empty, posts stay "unknown".
@@ -136,6 +139,13 @@ func load(getenv func(string) string) (Config, error) {
 	}
 	cfg.CrawlerProfileDir = getenv("CRAWLER_PROFILE_DIR")
 	cfg.ChromePath = getenv("CHROME_PATH")
+	if v := getenv("CHROME_NO_SANDBOX"); v != "" {
+		on, err := strconv.ParseBool(v)
+		if err != nil {
+			return Config{}, fmt.Errorf("invalid CHROME_NO_SANDBOX %q: must be true or false", v)
+		}
+		cfg.ChromeNoSandbox = on
+	}
 	cfg.TypeSafeAPIKey = getenv("TYPESAFE_API_KEY")
 	cfg.JevModel = getenv("JEV_MODEL")
 	cfg.HFToken = getenv("HF_TOKEN")

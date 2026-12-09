@@ -8,7 +8,8 @@
 //
 // Sessions are kept as one browser profile per account, named by the
 // account's secret (secret_ref), in CRAWLER_PROFILE_DIR (default
-// ~/.dramadar/crawler-profiles). CHROME_PATH picks the Chrome binary.
+// ~/.dramadar/crawler-profiles). CHROME_PATH picks the Chrome binary;
+// CHROME_NO_SANDBOX=true is for a container.
 package main
 
 import (
@@ -71,7 +72,7 @@ func run(args []string, logger *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
-	chrome := crawler.Chrome{Headed: *headed, Scrolls: *scrolls, Path: os.Getenv("CHROME_PATH")}
+	chrome := crawler.Chrome{Headed: *headed, Scrolls: *scrolls, Path: os.Getenv("CHROME_PATH"), NoSandbox: os.Getenv("CHROME_NO_SANDBOX") == "true"}
 
 	if cmd == "login" {
 		if *bot == "" {

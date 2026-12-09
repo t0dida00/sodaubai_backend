@@ -19,10 +19,17 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:?}
 
+  # The API with the crawler on (image with Chromium): scheduled crawls and the
+  # admin's "Crawl now" and "Log in" buttons. A bot account is logged in by a
+  # person, on the browser's screen at port 6080, which is only on the server's
+  # own 127.0.0.1: open it through an SSH tunnel (README.md).
   api:
-    image: ghcr.io/t0dida00/sodaubai_backend:latest
+    image: ghcr.io/t0dida00/sodaubai_backend:crawler
     pull_policy: always
     restart: unless-stopped
+    shm_size: 1gb
+    ports:
+      - "127.0.0.1:6080:6080"
     environment:
       DATABASE_URL: ${DATABASE_URL:?}
       INTERNAL_TOKEN: ${SERVICE_PASSWORD_64_INTERNAL}
@@ -32,6 +39,7 @@ services:
       HF_TOKEN: ${HF_TOKEN:-}
     volumes:
       - media:/data/media
+      - crawler-profiles:/data/profiles
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -50,3 +58,5 @@ services:
 
 volumes:
   media:
+  # The bot accounts' logged-in browser profiles: as secret as a password.
+  crawler-profiles:

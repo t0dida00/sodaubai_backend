@@ -1,0 +1,29 @@
+# The API with the crawler on: Chromium, a virtual screen for it, and that
+# screen served as a web page (noVNC, port 6080) so a person can log a bot
+# account in. Publish 6080 only on the server's 127.0.0.1 and reach it through
+# an SSH tunnel: whoever opens it controls the logged-in browser.
+FROM golang:1.27-bookworm AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/api ./cmd/migrate ./cmd/editor ./cmd/crawler
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      chromium xvfb x11vnc novnc websockify openbox \
+      ca-certificates tzdata fonts-liberation fonts-noto-core fonts-noto-color-emoji \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd -m -u 10001 app \
+    && mkdir -p /data/media /data/profiles && chown app /data/media /data/profiles \
+    && mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
+COPY --from=build /out/ /app/
+COPY deploy/crawler-entrypoint.sh /app/entrypoint.sh
+USER app
+WORKDIR /app
+ENV HOST=0.0.0.0 PORT=8080 MEDIA_DIR=/data/media \
+    CRAWLER_ENABLED=true CRAWLER_PROFILE_DIR=/data/profiles \
+    CHROME_PATH=/usr/bin/chromium CHROME_NO_SANDBOX=true DISPLAY=:99
+EXPOSE 8080 6080
+ENTRYPOINT ["/app/entrypoint.sh"]
+CMD ["/app/api"]

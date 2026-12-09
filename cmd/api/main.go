@@ -88,7 +88,7 @@ func run(logger *slog.Logger) error {
 			return err
 		}
 		host, _ := os.Hostname()
-		deps.Crawler = crawler.NewService(pool, crawler.Chrome{Scrolls: crawler.DefaultScrolls, Path: cfg.ChromePath}, logger, profiles, "crawler-"+host)
+		deps.Crawler = crawler.NewService(pool, crawler.Chrome{Scrolls: crawler.DefaultScrolls, Path: cfg.ChromePath, NoSandbox: cfg.ChromeNoSandbox}, logger, profiles, "crawler-"+host)
 		deps.Crawler.Notify = deps.Notify
 		// Crawl each channel automatically at its own interval
 		go crawler.Loop(ctx, deps.Crawler, crawler.ScheduleEvery, logger)
