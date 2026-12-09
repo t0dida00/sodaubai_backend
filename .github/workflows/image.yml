@@ -40,6 +40,10 @@ jobs:
         env:
           HOOK: ${{ secrets.COOLIFY_WEBHOOK }}
           TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+        # The repository is public: never print the token or the full address, only the path and Coolify's answer.
         run: |
           if [ -z "$HOOK" ] || [ -z "$TOKEN" ]; then echo "No Coolify secrets: skipped"; exit 0; fi
-          curl -fsS --max-time 60 -H "Authorization: Bearer $TOKEN" "$HOOK"
+          path="/${HOOK#*://*/}"; path="${path%%\?*}"
+          code=$(curl -sS --max-time 60 -X POST -H "Authorization: Bearer $TOKEN" -H "Accept: application/json" -o answer.txt -w '%{http_code}' "$HOOK")
+          echo "POST $path -> HTTP $code"
+          if [ "$code" -lt 200 ] || [ "$code" -ge 300 ]; then head -c 500 answer.txt; echo; exit 1; fi
