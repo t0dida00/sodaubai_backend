@@ -61,7 +61,7 @@ func addPost(t *testing.T, pool *pgxpool.Pool, id, title, relevance string, chec
 	}
 	if _, err := pool.Exec(context.Background(), `INSERT INTO posts (id, group_id, external_id, url, state, posted_at, summary, content, content_hash,
 	                         verify_status, ai_summary, search_folded, relevance, relevance_checked_at)
-	      VALUES ($1, 'g', $1, 'https://x', 'draft', now(), $2, 'c', 'h', 'unverified', '', 't', $3, $4)`, id, title, relevance, at); err != nil {
+	      VALUES ($1, 'g', $1, 'https://x/'||$1, 'draft', now(), $2, 'c', 'h', 'unverified', '', 't', $3, $4)`, id, title, relevance, at); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -81,33 +81,34 @@ func waitFor(t *testing.T, out *sent, n int) []string {
 
 func TestTextCountsByLabelAndListsTheRelevantPosts(t *testing.T) {
 	posts := []sqlc.ListReportedPostsRow{
-		{ID: "fb-1", Summary: "Shop  lừa\ncọc <b>&", Relevance: "relevant"},
+		{ID: "fb-1", Summary: "Shop  lừa\ncọc <b>&", Url: "https://www.facebook.com/groups/g/posts/1/", Relevance: "relevant"},
 		{ID: "fb-2", Summary: "Bán xe", Relevance: "irrelevant"},
 		{ID: "fb-3", Summary: "?", Relevance: "unknown"},
-		{ID: "fb-4", Summary: strings.Repeat("a", 200), Relevance: "relevant"},
+		{ID: "fb-4", Summary: strings.Repeat("a", 200), Url: "https://www.facebook.com/groups/g/posts/4/?a=1&b=2", Relevance: "relevant"},
 	}
-	text := Text(crawler.Report{Channel: "Hóng biến", Bot: "FB Bot"}, posts, "https://site.example")
-	// No bot name; each relevant title is a link to its review screen, its text escaped for Telegram's HTML
-	want := "✅ Crawled “Hóng biến”: 2/1/1/4\n• <a href=\"https://site.example/admin/posts/fb-1\">Shop lừa cọc &lt;b&gt;&amp;</a>\n• <a href=\"https://site.example/admin/posts/fb-4\">" +
+	text := Text(crawler.Report{Channel: "Hóng biến", Bot: "FB Bot"}, posts)
+	// No bot name; each relevant title is a link to the original post, escaped for Telegram's HTML
+	want := "✅ Crawled “Hóng biến”: 2/1/1/4\n• <a href=\"https://www.facebook.com/groups/g/posts/1/\">Shop lừa cọc &lt;b&gt;&amp;</a>\n• <a href=\"https://www.facebook.com/groups/g/posts/4/?a=1&amp;b=2\">" +
 		strings.Repeat("a", TitleRunes-1) + "…</a>"
 	if text != want {
 		t.Errorf("text =\n%s\nwant\n%s", text, want)
 	}
 	// Nothing relevant: only the counts
-	if text := Text(crawler.Report{Channel: "C", Bot: "B"}, posts[1:3], ""); text != "✅ Crawled “C”: 0/1/1/2" {
+	if text := Text(crawler.Report{Channel: "C", Bot: "B"}, posts[1:3]); text != "✅ Crawled “C”: 0/1/1/2" {
 		t.Errorf("text = %q", text)
 	}
 	// Every relevant post is listed, however many
 	var many []sqlc.ListReportedPostsRow
 	for range 60 {
-		many = append(many, sqlc.ListReportedPostsRow{ID: "x", Summary: "t", Relevance: "relevant"})
+		many = append(many, sqlc.ListReportedPostsRow{ID: "x", Summary: "t", Url: "https://www.facebook.com/x", Relevance: "relevant"})
 	}
-	if text := Text(crawler.Report{}, many, "https://site.example"); strings.Count(text, "• ") != 60 {
+	if text := Text(crawler.Report{}, many); strings.Count(text, "• ") != 60 {
 		t.Errorf("long list has %d lines", strings.Count(text, "• "))
 	}
-	// Without a site address the titles are plain text
-	if text := Text(crawler.Report{Channel: "C"}, posts[:1], ""); text != "✅ Crawled “C”: 1/0/0/1\n• Shop lừa cọc &lt;b&gt;&amp;" {
-		t.Errorf("no site = %q", text)
+	// A title without a web address stays plain text
+	noURL := []sqlc.ListReportedPostsRow{{Summary: "Không link", Url: "javascript:alert(1)", Relevance: "relevant"}}
+	if text := Text(crawler.Report{Channel: "C"}, noURL); text != "✅ Crawled “C”: 1/0/0/1\n• Không link" {
+		t.Errorf("no link = %q", text)
 	}
 }
 
@@ -126,7 +127,7 @@ func TestReportsWaitForTheClassifier(t *testing.T) {
 		t.Fatal(err)
 	}
 	msgs := waitFor(t, out, 1)
-	if !strings.Contains(msgs[0], "✅ Crawled “Hóng biến”: 1/1/0/2") || !strings.Contains(msgs[0], `• <a href="https://site.example/admin/posts/fb-1">Shop lừa cọc</a>`) {
+	if !strings.Contains(msgs[0], "✅ Crawled “Hóng biến”: 1/1/0/2") || !strings.Contains(msgs[0], `• <a href="https://x/fb-1">Shop lừa cọc</a>`) {
 		t.Errorf("report = %s", msgs[0])
 	}
 	// The same run is never told twice

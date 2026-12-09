@@ -219,7 +219,7 @@ func (q *Queries) ListCrawlTargets(ctx context.Context, arg ListCrawlTargetsPara
 }
 
 const listReportedPosts = `-- name: ListReportedPosts :many
-SELECT id, summary, relevance, (relevance_checked_at IS NOT NULL)::boolean AS checked
+SELECT id, summary, url, relevance, (relevance_checked_at IS NOT NULL)::boolean AS checked
 FROM posts
 WHERE id = ANY($1::text[])
 ORDER BY posted_at DESC, seq
@@ -228,12 +228,13 @@ ORDER BY posted_at DESC, seq
 type ListReportedPostsRow struct {
 	ID        string
 	Summary   string
+	Url       string
 	Relevance string
 	Checked   bool
 }
 
-// The new posts of a crawl, for its report: title, label, and whether the
-// classifier has judged them yet.
+// The new posts of a crawl, for its report: title, original address, label,
+// and whether the classifier has judged them yet.
 func (q *Queries) ListReportedPosts(ctx context.Context, ids []string) ([]ListReportedPostsRow, error) {
 	rows, err := q.db.Query(ctx, listReportedPosts, ids)
 	if err != nil {
@@ -246,6 +247,7 @@ func (q *Queries) ListReportedPosts(ctx context.Context, ids []string) ([]ListRe
 		if err := rows.Scan(
 			&i.ID,
 			&i.Summary,
+			&i.Url,
 			&i.Relevance,
 			&i.Checked,
 		); err != nil {

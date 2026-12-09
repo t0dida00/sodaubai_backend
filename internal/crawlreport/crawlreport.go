@@ -2,8 +2,8 @@
 // failed one at once, with the reason; a successful one that found new posts
 // once the classifier has labelled them, as "Crawled “channel”: r/i/u/total"
 // (relevant / irrelevant / unknown / total) and the relevant ones listed, each
-// title a link to its review screen. A crawl that found nothing new sends
-// nothing.
+// title a link to the original post (on Facebook). A crawl that found nothing
+// new sends nothing.
 package crawlreport
 
 import (
@@ -91,7 +91,7 @@ func (r *Reporter) send(key string, rep crawler.Report) {
 		case <-time.After(r.Poll):
 		}
 	}
-	r.notify.OnceBuilt(r.ctx, key, func(site string) string { return Text(rep, posts, site) })
+	r.notify.OnceBuilt(r.ctx, key, func(string) string { return Text(rep, posts) })
 }
 
 func allChecked(posts []sqlc.ListReportedPostsRow) bool {
@@ -105,9 +105,9 @@ func allChecked(posts []sqlc.ListReportedPostsRow) bool {
 
 // Text is the report of a successful crawl, as Telegram HTML: the counts per
 // label (relevant/irrelevant/unknown/total), then every relevant post, each
-// title a link to its review screen (site is the site's address; without one
-// the titles are plain text).
-func Text(rep crawler.Report, posts []sqlc.ListReportedPostsRow, site string) string {
+// title a link to the original post (a title without a web address stays
+// plain text).
+func Text(rep crawler.Report, posts []sqlc.ListReportedPostsRow) string {
 	counts := map[string]int{}
 	var relevant []sqlc.ListReportedPostsRow
 	for _, p := range posts {
@@ -121,11 +121,11 @@ func Text(rep crawler.Report, posts []sqlc.ListReportedPostsRow, site string) st
 	// Every relevant post: a long list is sent as several messages (notify splits it)
 	for _, p := range relevant {
 		title := html.EscapeString(shorten(p.Summary))
-		if site == "" {
+		if u, err := url.Parse(p.Url); err != nil || (u.Scheme != "https" && u.Scheme != "http") {
 			fmt.Fprintf(&b, "\n• %s", title)
 			continue
 		}
-		fmt.Fprintf(&b, "\n• <a href=\"%s\">%s</a>", html.EscapeString(site+"/admin/posts/"+url.PathEscape(p.ID)), title)
+		fmt.Fprintf(&b, "\n• <a href=\"%s\">%s</a>", html.EscapeString(p.Url), title)
 	}
 	return b.String()
 }
