@@ -34,3 +34,12 @@ jobs:
           file: Dockerfile.crawler
           push: true
           tags: ghcr.io/${{ github.repository }}:crawler
+      # Once the image is pushed, Coolify pulls it and redeploys (migrations run first).
+      # Skipped while the repository has no COOLIFY_WEBHOOK / COOLIFY_TOKEN secrets.
+      - name: Redeploy on Coolify
+        env:
+          HOOK: ${{ secrets.COOLIFY_WEBHOOK }}
+          TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+        run: |
+          if [ -z "$HOOK" ] || [ -z "$TOKEN" ]; then echo "No Coolify secrets: skipped"; exit 0; fi
+          curl -fsS --max-time 60 -H "Authorization: Bearer $TOKEN" "$HOOK"
