@@ -42,11 +42,16 @@ const (
 	BatchSize = 200
 )
 
-// sameDay is the calendar day (Vietnam time) a post was written on. Duplicates
-// are looked for among the posts of the same day only.
-func sameDay(t time.Time) time.Time {
-	y, m, d := post.InVietnam(t).Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, post.InVietnam(t).Location())
+// DedupWindow is how far apart two posts may be and still be compared: a
+// repost usually follows within a day. It used to be the same calendar day
+// (changed 2026-12-10), which never compared a post written at 23:50 with its
+// copy posted at 00:20, half an hour later.
+const DedupWindow = 24 * time.Hour
+
+// near reports whether two posts are close enough in time to be compared.
+func near(a, b time.Time) bool {
+	d := a.Sub(b)
+	return d < DedupWindow && d > -DedupWindow
 }
 
 // Model answers instructions about a content with JSON text (hf.Client; a
@@ -100,7 +105,7 @@ func (s *Service) RunOnce(ctx context.Context) (Result, error) {
 
 type known struct {
 	id, hash string
-	day      time.Time // sameDay of the post
+	at       time.Time // when the post was written
 	shingles map[string]struct{}
 	content  string
 }
@@ -113,25 +118,25 @@ func (s *Service) dedup(ctx context.Context, q *sqlc.Queries) (checked, duplicat
 	if err != nil || len(pending) == 0 {
 		return 0, 0, err
 	}
-	// Pending posts come oldest first: the pool starts on the day of the first one
-	rows, err := q.ListDedupPool(ctx, sameDay(pending[0].PostedAt))
+	// Pending posts come oldest first: the pool reaches DedupWindow back from the first one
+	rows, err := q.ListDedupPool(ctx, pending[0].PostedAt.Add(-DedupWindow))
 	if err != nil {
 		return 0, 0, err
 	}
 	pool := make([]known, len(rows))
 	for i, r := range rows {
-		pool[i] = known{id: r.ID, hash: r.ContentHash, day: sameDay(r.PostedAt), content: r.Content, shingles: shingles(r.Content)}
+		pool[i] = known{id: r.ID, hash: r.ContentHash, at: r.PostedAt, content: r.Content, shingles: shingles(r.Content)}
 	}
 
 	for _, p := range pending {
-		me := known{id: p.ID, hash: p.ContentHash, day: sameDay(p.PostedAt), content: p.Content, shingles: shingles(p.Content)}
-		var today []known // only the posts written the same day are compared
+		me := known{id: p.ID, hash: p.ContentHash, at: p.PostedAt, content: p.Content, shingles: shingles(p.Content)}
+		var recent []known // only the posts written within DedupWindow of it are compared
 		for _, k := range pool {
-			if k.day.Equal(me.day) {
-				today = append(today, k)
+			if near(k.at, me.at) {
+				recent = append(recent, k)
 			}
 		}
-		original, err := s.originalOf(ctx, me, today)
+		original, err := s.originalOf(ctx, me, recent)
 		if err != nil {
 			return checked, duplicates, err
 		}
@@ -199,13 +204,13 @@ func (s *Service) fields(ctx context.Context, q *sqlc.Queries) (done, duplicates
 		return 0, 0, err
 	}
 	// Posts already analyzed that a post of this batch may repeat; the batch's own posts join it as they are done
-	rows, err := q.ListEntityPool(ctx, sameDay(posts[0].PostedAt))
+	rows, err := q.ListEntityPool(ctx, posts[0].PostedAt.Add(-DedupWindow))
 	if err != nil {
 		return 0, 0, err
 	}
 	known := make([]entityPost, len(rows))
 	for i, r := range rows {
-		known[i] = entityPost{id: r.ID, content: r.Content, participants: r.Participants, location: r.Location, day: sameDay(r.PostedAt)}
+		known[i] = entityPost{id: r.ID, content: r.Content, participants: r.Participants, location: r.Location, at: r.PostedAt}
 	}
 	for _, p := range posts {
 		text := classifier.Text(p.Summary, p.Content)
@@ -246,7 +251,7 @@ func (s *Service) fields(ctx context.Context, q *sqlc.Queries) (done, duplicates
 		}
 		done++
 
-		me := entityPost{id: p.ID, content: p.Content, participants: found.Participants, location: location, day: sameDay(p.PostedAt)}
+		me := entityPost{id: p.ID, content: p.Content, participants: found.Participants, location: location, at: p.PostedAt}
 		original, err := s.sameStory(ctx, me, known)
 		if err != nil {
 			return done, duplicates, err
@@ -273,10 +278,10 @@ type entityPost struct {
 	id, content  string
 	participants []string
 	location     string
-	day          time.Time
+	at           time.Time
 }
 
-// sameStory returns the id of a post of the same day that p repeats by who
+// sameStory returns the id of a post within DedupWindow that p repeats by who
 // and where: it names someone p names (initials included) and happened in the
 // same place, and the repost judge says it tells the same story (a different
 // incident with the same people, or a follow-up with news, is not a repeat).
@@ -287,7 +292,7 @@ func (s *Service) sameStory(ctx context.Context, p entityPost, known []entityPos
 	}
 	asked := 0
 	for _, k := range known {
-		if k.id == p.id || !k.day.Equal(p.day) || !sharedName(p.participants, k.participants) || !SamePlace(p.location, k.location) {
+		if k.id == p.id || !near(k.at, p.at) || !sharedName(p.participants, k.participants) || !SamePlace(p.location, k.location) {
 			continue
 		}
 		if asked == MaxAsked {

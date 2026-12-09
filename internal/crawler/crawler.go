@@ -269,7 +269,7 @@ func (s *Service) crawl(ctx context.Context, q *sqlc.Queries, t sqlc.ListCrawlTa
 		}
 	}
 
-	items := postedToday(Extract(page.Payloads), s.now())
+	items := postedSince(Extract(page.Payloads), since(t.LastCrawledAt, s.now()))
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		qtx := q.WithTx(tx)
 		for _, it := range items {
@@ -359,18 +359,44 @@ func sourceKind(raw string) string {
 // group, page or profile (see sourceKind).
 func IsSourceURL(raw string) bool { return sourceKind(raw) != sourceNone }
 
-// postedToday keeps the posts written on the same day as now, in Vietnam time
-// (the app's "today"). Older posts in the feed are not stored: a crawl only
-// brings in the day's posts.
-func postedToday(items []Item, now time.Time) []Item {
-	year, month, day := post.InVietnam(now).Date()
-	today := items[:0:0]
+// FirstWindow is how far back the first crawl of a channel reads. Later
+// crawls only read what was written since the previous one, with
+// CrawlOverlap to spare, so nothing written between two crawls is missed.
+// Until 2026-12-10 the rule was "the same calendar day", which dropped a post
+// written at 23:59 as soon as the next crawl ran after midnight.
+const (
+	FirstWindow = 24 * time.Hour
+	// CrawlOverlap also covers a post whose time the feed rounds down, and a
+	// crawl that started before the previous one was recorded.
+	CrawlOverlap = time.Hour
+)
+
+// since is the moment a crawl reads from: the previous crawl less
+// CrawlOverlap, or FirstWindow back when the channel was never crawled. Never
+// further back than FirstWindow, so a channel left alone for days does not
+// bring in its whole feed.
+func since(lastCrawledAt *time.Time, now time.Time) time.Time {
+	oldest := now.Add(-FirstWindow)
+	if lastCrawledAt == nil {
+		return oldest
+	}
+	from := lastCrawledAt.Add(-CrawlOverlap)
+	if from.Before(oldest) {
+		return oldest
+	}
+	return from
+}
+
+// postedSince keeps the posts written after a moment. Older posts in the feed
+// are not stored: a crawl only brings in what is new to it.
+func postedSince(items []Item, from time.Time) []Item {
+	recent := items[:0:0]
 	for _, it := range items {
-		if y, m, d := post.InVietnam(it.PostedAt).Date(); y == year && m == month && d == day {
-			today = append(today, it)
+		if it.PostedAt.After(from) {
+			recent = append(recent, it)
 		}
 	}
-	return today
+	return recent
 }
 
 // store inserts one post as a draft; false when it was already stored.

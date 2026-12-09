@@ -27,6 +27,7 @@ const (
 	msgNoTarget     = "This channel cannot be crawled: it is paused or has no bot assigned"
 	msgBotInactive  = "The bot account \"%s\" is not active"
 	msgBotNotFound  = "Account not found"
+	msgNoneToCrawl  = "No tracked channel has an active bot account"
 	msgLoginAborted = "Login not finished: the window was closed or the wait ran out"
 	msgLoginFailed  = "Could not open the browser on the crawler machine. See the server log for the reason."
 )
@@ -64,6 +65,43 @@ func (s *Service) RequestCrawl(ctx context.Context, groupID string) error {
 	return nil
 }
 
+// RequestCrawlAll queues every tracked channel whose account is active, for
+// the admin's "Crawl all" button, and returns how many were queued. The
+// channels are then crawled one after another by the next pass, as a
+// scheduled pass does. Errors carry a message for the editor.
+func (s *Service) RequestCrawlAll(ctx context.Context) (int, error) {
+	settings, err := setting.NewService(s.pool).Get(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if !settings.AutomationEnabled || !settings.CrawlEnabled {
+		return 0, httpx.Conflict(msgPaused)
+	}
+	q := sqlc.New(s.pool)
+	targets, err := q.ListCrawlTargets(ctx, sqlc.ListCrawlTargetsParams{At: s.now(), StartHour: ScheduleStartHour})
+	if err != nil {
+		return 0, err
+	}
+	queued := 0
+	for _, t := range targets {
+		if t.BotStatus != sqlc.BotStatusActive {
+			continue
+		}
+		if err := q.RequestCrawl(ctx, t.ID); err != nil {
+			return queued, err
+		}
+		queued++
+	}
+	if queued == 0 {
+		return 0, httpx.Invalid(msgNoneToCrawl)
+	}
+	select {
+	case s.wake <- struct{}{}:
+	default: // a pass is already about to start
+	}
+	return queued, nil
+}
+
 // LoginBot opens a browser window on this machine for a person to log the
 // account in, and waits until they are done. Nothing they type passes through
 // here: the session stays in the account's browser profile.
@@ -99,6 +137,7 @@ func (s *Service) LoginBot(ctx context.Context, botID int64) error {
 // Register mounts the admin's crawler buttons (editors only):
 //
 //	POST /admin/channels/{id}/crawl → 202 {"queued": true}: the crawl runs in the background
+//	POST /admin/channels/crawl      → 202 {"queued": N}: every tracked channel, one after another
 //	POST /admin/bots/{id}/login     → 204 once the person has logged in
 //
 // The login keeps the request open while the person logs in, so it extends
@@ -115,6 +154,14 @@ func Register(r *httpx.Router, svc *Service, authSvc *auth.Service, logger *slog
 		})
 	}
 
+	r.Handle(http.MethodPost, "/admin/channels/crawl", protect(func(w http.ResponseWriter, req *http.Request) {
+		n, err := svc.RequestCrawlAll(req.Context())
+		if err != nil {
+			httpx.Respond(w, req, logger, nil, err)
+			return
+		}
+		httpx.JSON(w, http.StatusAccepted, map[string]int{"queued": n})
+	}))
 	r.Handle(http.MethodPost, "/admin/channels/{id}/crawl", protect(func(w http.ResponseWriter, req *http.Request) {
 		if err := svc.RequestCrawl(req.Context(), req.PathValue("id")); err != nil {
 			httpx.Respond(w, req, logger, nil, err)

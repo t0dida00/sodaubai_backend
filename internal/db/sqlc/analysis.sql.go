@@ -125,10 +125,10 @@ type ListDedupPoolRow struct {
 	PostedAt    time.Time
 }
 
-// Posts a new post may repeat: ones posted since a time (the start of the
-// day of the oldest post to check) that are not duplicates themselves, and
-// that are published or were already checked. The service then compares a
-// post only with those of its own day.
+// Posts a new post may repeat: ones posted since a time (DedupWindow before
+// the oldest post to check) that are not duplicates themselves, and that are
+// published or were already checked. The service then compares a post only
+// with those written within DedupWindow of it.
 func (q *Queries) ListDedupPool(ctx context.Context, since time.Time) ([]ListDedupPoolRow, error) {
 	rows, err := q.db.Query(ctx, listDedupPool, since)
 	if err != nil {
@@ -173,7 +173,7 @@ type ListEntityPoolRow struct {
 
 // Posts a newly analyzed post may repeat by who and where: analyzed, not
 // duplicates themselves, with participants and a location, written since a
-// time (the same day is checked in Go).
+// time (how close they must be is checked in Go: DedupWindow).
 func (q *Queries) ListEntityPool(ctx context.Context, since time.Time) ([]ListEntityPoolRow, error) {
 	rows, err := q.db.Query(ctx, listEntityPool, since)
 	if err != nil {

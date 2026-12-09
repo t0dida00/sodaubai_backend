@@ -118,14 +118,22 @@ func TestRunOnceStoresNewPostsAsDrafts(t *testing.T) {
 		t.Error("the channel and the account were not marked as used")
 	}
 
-	// Crawling the same channel again stores nothing twice.
+	// Crawling the same channel again reads only what is new since that crawl: the feed's
+	// posts are hours old, so none is in the window and nothing is stored twice.
 	group := "nhom-a"
 	res, err = svc.RunOnce(ctx, &group)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res != (Result{Channels: 1, Found: 2, New: 0}) || count(t, pool, `SELECT count(*) FROM posts`) != 2 {
+	if res != (Result{Channels: 1, Found: 0, New: 0}) || count(t, pool, `SELECT count(*) FROM posts`) != 2 {
 		t.Errorf("second pass = %+v, posts = %d", res, count(t, pool, `SELECT count(*) FROM posts`))
+	}
+	// Even reading the whole feed again stores nothing twice
+	if _, err := pool.Exec(ctx, `UPDATE tracked_groups SET last_crawled_at = NULL WHERE id = 'nhom-a'`); err != nil {
+		t.Fatal(err)
+	}
+	if res, err = svc.RunOnce(ctx, &group); err != nil || res != (Result{Channels: 1, Found: 2, New: 0}) {
+		t.Errorf("whole feed again = %+v, %v", res, err)
 	}
 
 	// A pass without -group skips it now: it is no longer due.
@@ -250,9 +258,10 @@ func TestRequestCrawlFromTheAdmin(t *testing.T) {
 		t.Error("the request did not wake the schedule")
 	}
 
-	// The next pass takes it first, although it is not due, and clears the request.
+	// The next pass takes it first, although it is not due, and clears the request. nhom-b was
+	// crawled in setup, so only what is new to it is read: the feed's posts are older than that.
 	res, err := svc.RunOnce(ctx, nil)
-	if err != nil || res != (Result{Channels: 2, Found: 4, New: 2}) {
+	if err != nil || res != (Result{Channels: 2, Found: 2, New: 2}) {
 		t.Fatalf("pass = %+v, %v", res, err)
 	}
 	if fetch.calls[0] != "/profiles/fb/bot-1 https://www.facebook.com/groups/b?sorting_setting=CHRONOLOGICAL" || requested("nhom-b") {
@@ -323,32 +332,83 @@ func TestLoginBotFromTheAdmin(t *testing.T) {
 	svc.busy.Unlock()
 }
 
-func TestOnlyTodaysPostsAreStored(t *testing.T) {
+func TestANewChannelReadsTheLastDay(t *testing.T) {
 	pool, ctx := setup(t)
-	// Vietnam time: 1 is from today (00:05), 2 from yesterday (23:55), 3 from a week ago.
+	// "Now" is 20:00 and nhom-a was never crawled, so the window reaches back to 20:00
+	// the day before: a post written at 23:55 the previous day is still in it.
 	day := time.Date(2026, 12, 8, 0, 0, 0, 0, time.FixedZone("ICT", 7*3600))
-	feed := fmt.Sprintf(`[{"post_id":"1","message":{"text":"Hôm nay"},"creation_time":%d},
-		{"post_id":"2","message":{"text":"Hôm qua"},"creation_time":%d},
-		{"post_id":"3","message":{"text":"Tuần trước"},"creation_time":%d}]`,
-		day.Add(5*time.Minute).Unix(), day.Add(-5*time.Minute).Unix(), day.AddDate(0, 0, -7).Unix())
+	now := day.Add(20 * time.Hour)
+	feed := fmt.Sprintf(`[{"post_id":"1","message":{"text":"Sáng nay"},"creation_time":%d},
+		{"post_id":"2","message":{"text":"23:55 hôm qua"},"creation_time":%d},
+		{"post_id":"3","message":{"text":"Trưa hôm qua"},"creation_time":%d},
+		{"post_id":"4","message":{"text":"Tuần trước"},"creation_time":%d}]`,
+		day.Add(5*time.Minute).Unix(), day.Add(-5*time.Minute).Unix(),
+		day.Add(-8*time.Hour).Unix(), day.AddDate(0, 0, -7).Unix())
 	svc := newService(pool, &fakeFetcher{page: Page{Payloads: []string{feed}}})
-	svc.now = func() time.Time { return day.Add(20 * time.Hour) }
+	svc.now = func() time.Time { return now }
 
 	group := "nhom-a"
 	res, err := svc.RunOnce(ctx, &group)
-	if err != nil || res != (Result{Channels: 1, Found: 1, New: 1}) {
-		t.Fatalf("result = %+v, %v; want only today's post", res, err)
+	if err != nil || res != (Result{Channels: 1, Found: 2, New: 2}) {
+		t.Fatalf("result = %+v, %v; want the two posts of the last 24 hours", res, err)
 	}
 	var ids string
 	if err := pool.QueryRow(ctx, `SELECT string_agg(id, ',' ORDER BY id) FROM posts`).Scan(&ids); err != nil {
 		t.Fatal(err)
 	}
-	if ids != "fb-1" {
-		t.Errorf("stored posts = %s, want fb-1", ids)
+	if ids != "fb-1,fb-2" {
+		t.Errorf("stored posts = %s, want fb-1,fb-2", ids)
 	}
 	// The crawl still counts as done: the channel is marked as crawled.
 	if n := count(t, pool, `SELECT count(*) FROM tracked_groups WHERE id = 'nhom-a' AND last_crawled_at IS NOT NULL`); n != 1 {
 		t.Error("the channel was not marked as crawled")
+	}
+}
+
+func TestACrawledChannelOnlyReadsWhatIsNew(t *testing.T) {
+	pool, ctx := setup(t)
+	now := time.Date(2026, 12, 8, 20, 0, 0, 0, time.FixedZone("ICT", 7*3600))
+	// nhom-a was crawled an hour ago: only what was written since then (less the overlap) is read
+	if _, err := pool.Exec(ctx, `UPDATE tracked_groups SET last_crawled_at = $1 WHERE id = 'nhom-a'`, now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	feed := fmt.Sprintf(`[{"post_id":"1","message":{"text":"Vừa xong"},"creation_time":%d},
+		{"post_id":"2","message":{"text":"Trong khoảng chồng lấn"},"creation_time":%d},
+		{"post_id":"3","message":{"text":"Trước lần quét trước"},"creation_time":%d}]`,
+		now.Add(-10*time.Minute).Unix(), now.Add(-time.Hour-30*time.Minute).Unix(), now.Add(-3*time.Hour).Unix())
+	svc := newService(pool, &fakeFetcher{page: Page{Payloads: []string{feed}}})
+	svc.now = func() time.Time { return now }
+
+	group := "nhom-a"
+	res, err := svc.RunOnce(ctx, &group)
+	if err != nil || res != (Result{Channels: 1, Found: 2, New: 2}) {
+		t.Fatalf("result = %+v, %v; want the two posts since the last crawl", res, err)
+	}
+	var ids string
+	if err := pool.QueryRow(ctx, `SELECT string_agg(id, ',' ORDER BY id) FROM posts`).Scan(&ids); err != nil {
+		t.Fatal(err)
+	}
+	if ids != "fb-1,fb-2" {
+		t.Errorf("stored posts = %s, want fb-1,fb-2", ids)
+	}
+}
+
+func TestSinceWindow(t *testing.T) {
+	now := time.Date(2026, 12, 8, 20, 0, 0, 0, time.FixedZone("ICT", 7*3600))
+	at := func(d time.Duration) *time.Time { t := now.Add(d); return &t }
+	for name, c := range map[string]struct {
+		last *time.Time
+		want time.Time
+	}{
+		"never crawled":   {nil, now.Add(-FirstWindow)},
+		"an hour ago":     {at(-time.Hour), now.Add(-time.Hour - CrawlOverlap)},
+		"a minute ago":    {at(-time.Minute), now.Add(-time.Minute - CrawlOverlap)},
+		"days ago":        {at(-72 * time.Hour), now.Add(-FirstWindow)},
+		"exactly the day": {at(-FirstWindow), now.Add(-FirstWindow)},
+	} {
+		if got := since(c.last, now); !got.Equal(c.want) {
+			t.Errorf("%s: since = %s, want %s", name, got, c.want)
+		}
 	}
 }
 
@@ -430,6 +490,10 @@ func TestChannelListShowsCrawlProgress(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// nhom-b was crawled in setup; read its whole feed, so the crawl has something to store
+	if _, err := pool.Exec(ctx, `UPDATE tracked_groups SET last_crawled_at = NULL WHERE id = 'nhom-b'`); err != nil {
+		t.Fatal(err)
+	}
 	group := "nhom-b"
 	if _, err := svc.RunOnce(ctx, &group); err != nil {
 		t.Fatal(err)
@@ -450,6 +514,10 @@ func TestCrawlingAgainFillsAMissingAuthor(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE posts SET author = CASE id WHEN 'fb-1001' THEN '' ELSE 'Tên đã lưu' END`); err != nil {
+		t.Fatal(err)
+	}
+	// The feed's posts span several hours, further back than one crawl's overlap: read them all again
+	if _, err := pool.Exec(ctx, `UPDATE tracked_groups SET last_crawled_at = NULL WHERE id = 'nhom-a'`); err != nil {
 		t.Fatal(err)
 	}
 	res, err := svc.RunOnce(ctx, &group)
@@ -624,3 +692,66 @@ func TestAChannelThatIsNotAGroupSaysSo(t *testing.T) {
 		t.Errorf("run message = %q, %v; want the not-a-group message", message, err)
 	}
 }
+
+func TestRequestCrawlAllFromTheAdmin(t *testing.T) {
+	pool, ctx := setup(t)
+	fetch := &fakeFetcher{page: Page{Payloads: []string{feedJSON}}}
+	svc := newService(pool, fetch)
+
+	// Every tracked channel with an active account, due or not (nhom-b is not due);
+	// nhom-c's account is paused and nhom-d has none, so neither is queued.
+	n, err := svc.RequestCrawlAll(ctx)
+	if err != nil || n != 2 {
+		t.Fatalf("RequestCrawlAll = %d, %v; want 2", n, err)
+	}
+	if ids := requestedIDs(t, pool); !slices.Equal(ids, []string{"nhom-a", "nhom-b"}) {
+		t.Errorf("queued = %v", ids)
+	}
+	if len(fetch.calls) != 0 {
+		t.Errorf("a browser was opened at once: %v", fetch.calls)
+	}
+	select {
+	case <-svc.wake:
+	default:
+		t.Error("the request did not wake the schedule")
+	}
+
+	// The next pass crawls them one after another and clears the requests
+	res, err := svc.RunOnce(ctx, nil)
+	if err != nil || res.Channels != 2 {
+		t.Fatalf("pass = %+v, %v", res, err)
+	}
+	if ids := requestedIDs(t, pool); len(ids) != 0 {
+		t.Errorf("still queued: %v", ids)
+	}
+
+	// Nothing to crawl: every account is paused
+	if _, err := pool.Exec(ctx, `UPDATE bot_accounts SET status = 'paused'`); err != nil {
+		t.Fatal(err)
+	}
+	if status, msg := problem(t, errOf(svc.RequestCrawlAll(ctx))); status != 422 || msg != msgNoneToCrawl {
+		t.Errorf("all paused: %d %q", status, msg)
+	}
+}
+
+// requestedIDs are the channels waiting for a crawl, in id order.
+func requestedIDs(t *testing.T, pool *pgxpool.Pool) []string {
+	t.Helper()
+	rows, err := pool.Query(context.Background(), `SELECT id FROM tracked_groups WHERE crawl_requested_at IS NOT NULL ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+// errOf drops the count of a (count, error) pair.
+func errOf(_ int, err error) error { return err }

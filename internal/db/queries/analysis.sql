@@ -10,10 +10,10 @@ ORDER BY posted_at, seq
 LIMIT sqlc.arg(max_items);
 
 -- name: ListDedupPool :many
--- Posts a new post may repeat: ones posted since a time (the start of the
--- day of the oldest post to check) that are not duplicates themselves, and
--- that are published or were already checked. The service then compares a
--- post only with those of its own day.
+-- Posts a new post may repeat: ones posted since a time (DedupWindow before
+-- the oldest post to check) that are not duplicates themselves, and that are
+-- published or were already checked. The service then compares a post only
+-- with those written within DedupWindow of it.
 SELECT id, content, content_hash, posted_at
 FROM posts
 WHERE duplicate_of IS NULL
@@ -53,7 +53,7 @@ WHERE id = sqlc.arg(id);
 -- name: ListEntityPool :many
 -- Posts a newly analyzed post may repeat by who and where: analyzed, not
 -- duplicates themselves, with participants and a location, written since a
--- time (the same day is checked in Go).
+-- time (how close they must be is checked in Go: DedupWindow).
 SELECT id, content, participants, location, posted_at
 FROM posts
 WHERE duplicate_of IS NULL AND analyzed_at IS NOT NULL

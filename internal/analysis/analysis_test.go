@@ -189,7 +189,7 @@ func TestRunOnce(t *testing.T) {
 	post("c-reworded", "draft", "Khách tố quán Phở Bà Sáu ở quận 3 tính 150 nghìn một tô phở, dân mạng tranh cãi dữ dội về giá phở Sài Gòn bây giờ, có người bênh quán")
 	post("d-other", "draft", "Sáng nay trên cầu xảy ra va chạm giữa xe tải và ba xe máy, giao thông ùn tắc nhiều giờ liền, chưa rõ nguyên nhân")
 	post("e-nonsense", "draft", "Bài vô nghĩa mà mô hình trả lời không đúng định dạng, không ai hiểu nó nói về chuyện gì cả")
-	// The same text posted on another day is not a duplicate: only posts of the same day are compared
+	// The same text posted 30 hours earlier is not a duplicate: only posts within DedupWindow are compared
 	exec(`INSERT INTO posts (id, group_id, external_id, url, state, posted_at, summary, content, content_hash,
 	                         verify_status, ai_summary, search_folded, dedup_checked_at, analyzed_at)
 	      VALUES ('0-yesterday', 'g', '0-yesterday', 'https://example.com/p', 'published', $1, $2, $2, md5($2), 'unverified', '', 't', $1, $1)`,
@@ -322,5 +322,64 @@ func TestRunOnceAsksJevAboutLookAlikes(t *testing.T) {
 	var dup *string
 	if err := pool.QueryRow(ctx, `SELECT duplicate_of FROM posts WHERE id = 'b'`).Scan(&dup); err != nil || dup == nil || *dup != "a" {
 		t.Errorf("b duplicate_of = %v, %v", dup, err)
+	}
+}
+
+// Two copies half an hour apart are found even when midnight falls between
+// them: the window is 24 hours, not the calendar day.
+func TestDuplicatesAcrossMidnight(t *testing.T) {
+	pool := dbtest.New(t)
+	ctx := context.Background()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Vietnam time: 23:50 and 00:20 the next day, with "now" just after
+	midnight := time.Date(2026, 12, 9, 0, 0, 0, 0, time.FixedZone("ICT", 7*3600))
+	exec(`INSERT INTO tracked_groups (id, name, url) VALUES ('g', 'Nhóm', 'https://example.com/g')`)
+	post := func(id string, at time.Time, content string, checked bool) {
+		t.Helper()
+		var done any
+		if checked {
+			done = at
+		}
+		exec(`INSERT INTO posts (id, group_id, external_id, url, state, posted_at, summary, content, content_hash,
+		                         verify_status, ai_summary, search_folded, dedup_checked_at)
+		      VALUES ($1, 'g', $1, 'https://example.com/p', 'draft', $2, $3, $3, md5($3), 'unverified', '', 't', $4)`,
+			id, at, content, done)
+	}
+	pho := "Khách tố quán Phở Bà Sáu ở quận 3 tính 150 nghìn một tô phở, chủ quán còn lớn tiếng mắng khách trước mặt mọi người"
+	post("before-midnight", midnight.Add(-10*time.Minute), pho, true)
+	post("after-midnight", midnight.Add(20*time.Minute), "‼️ "+pho+" 😡", false)
+
+	svc := NewService(pool, &fakeModel{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	svc.now = func() time.Time { return midnight.Add(time.Hour) }
+	exec(`INSERT INTO settings (key, value) VALUES ('automationEnabled', 'true')`)
+	if _, err := svc.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var original *string
+	if err := pool.QueryRow(ctx, `SELECT duplicate_of FROM posts WHERE id = 'after-midnight'`).Scan(&original); err != nil {
+		t.Fatal(err)
+	}
+	if original == nil || *original != "before-midnight" {
+		t.Errorf("duplicate_of = %v, want before-midnight: a copy half an hour later must be found across midnight", original)
+	}
+}
+
+func TestNearWindow(t *testing.T) {
+	at := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		gap  time.Duration
+		want bool
+	}{{0, true}, {time.Minute, true}, {DedupWindow - time.Second, true}, {DedupWindow, false}, {30 * time.Hour, false}} {
+		if got := near(at.Add(c.gap), at); got != c.want {
+			t.Errorf("near(+%s) = %v, want %v", c.gap, got, c.want)
+		}
+		if got := near(at.Add(-c.gap), at); got != c.want {
+			t.Errorf("near(-%s) = %v, want %v", c.gap, got, c.want)
+		}
 	}
 }
