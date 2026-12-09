@@ -2,27 +2,13 @@
 # this folder). Coolify's own proxy serves HTTPS, so there is no Caddy here:
 # give the "web" service its domain in Coolify, with port 3000.
 #
+# The database is a separate Coolify resource (PostgreSQL), so Coolify can back
+# it up on a schedule: set DATABASE_URL to its internal "Postgres URL" and turn
+# on "Connect To Predefined Network" for this resource, so it can reach it.
+#
 # SERVICE_PASSWORD_* are generated and kept by Coolify; the other variables
 # show up in its "Environment Variables" tab.
 services:
-  postgres:
-    image: postgres:18-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: sodaubai
-      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
-      POSTGRES_DB: sodaubai
-    # Only on the server itself: for the crawler's SSH tunnel.
-    ports:
-      - "127.0.0.1:5432:5432"
-    volumes:
-      - postgres-data:/var/lib/postgresql
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U sodaubai"]
-      interval: 5s
-      timeout: 3s
-      retries: 30
-
   # Applies pending migrations, then exits; the API waits for it.
   migrate:
     image: ghcr.io/t0dida00/sodaubai_backend:latest
@@ -31,17 +17,14 @@ services:
     exclude_from_hc: true
     command: ["/app/migrate"]
     environment:
-      DATABASE_URL: postgres://sodaubai:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/sodaubai?sslmode=disable
-    depends_on:
-      postgres:
-        condition: service_healthy
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL to the Coolify database's internal Postgres URL}
 
   api:
     image: ghcr.io/t0dida00/sodaubai_backend:latest
     pull_policy: always
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgres://sodaubai:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/sodaubai?sslmode=disable
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL to the Coolify database's internal Postgres URL}
       INTERNAL_TOKEN: ${SERVICE_PASSWORD_64_INTERNAL}
       # The site's public address, for the links in Telegram notifications.
       ADMIN_BASE_URL: ${SITE_URL:-}
@@ -66,5 +49,4 @@ services:
       - api
 
 volumes:
-  postgres-data:
   media:
