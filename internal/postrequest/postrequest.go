@@ -217,7 +217,7 @@ func (s *Service) Create(ctx context.Context, client string, in Input) (int64, e
 		return 0, err
 	}
 	hour := post.InVietnam(s.now()).Format("2006010215")
-	s.notify.Once(ctx, "post-requests:"+hour, "New post suggestions are waiting.", "/admin/requests")
+	s.notify.Once(ctx, "post-requests:"+hour, "📮 New post suggestions are waiting.", "/admin/requests")
 	return id, nil
 }
 

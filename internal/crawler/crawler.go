@@ -68,6 +68,8 @@ type Service struct {
 	wake chan struct{}
 	// Notify tells the editors when an account is stopped; nil sends nothing.
 	Notify *notify.Service
+	// Report hears the outcome of every crawl (e.g. to tell the editors); nil hears nothing.
+	Report func(Report)
 	// busy is held while a browser is open: one at a time, since a profile
 	// cannot be opened twice and the pace must stay that of one reader.
 	busy sync.Mutex
@@ -176,7 +178,8 @@ func (s *Service) run(ctx context.Context, q *sqlc.Queries, t sqlc.ListCrawlTarg
 	if err != nil {
 		return 0, 0, nil, err
 	}
-	found, added, runErr = s.crawl(ctx, q, t)
+	found, newIDs, runErr := s.crawl(ctx, q, t)
+	added = len(newIDs)
 	// A crawl an editor asked for is over now, whatever its outcome.
 	if err := q.ClearCrawlRequest(context.WithoutCancel(ctx), t.ID); err != nil {
 		return 0, 0, runErr, err
@@ -204,7 +207,28 @@ func (s *Service) run(ctx context.Context, q *sqlc.Queries, t sqlc.ListCrawlTarg
 	}
 	// The run is finished even when the pass was cancelled meanwhile.
 	err = rec.Finish(context.WithoutCancel(ctx), runID, status, found, added, message)
+	if s.Report != nil {
+		r := Report{RunID: runID, Channel: t.Name, Bot: t.BotLabel, NewIDs: newIDs}
+		if message != nil {
+			var stop stopError
+			r.Failure, r.Stopped = *message, errors.As(runErr, &stop)
+		}
+		s.Report(r)
+	}
 	return found, added, runErr, err
+}
+
+// Report is the outcome of one crawl, as told to Service.Report.
+type Report struct {
+	RunID   int64
+	Channel string
+	Bot     string
+	// NewIDs are the posts the crawl stored as new drafts.
+	NewIDs []string
+	// Failure is why the crawl failed, as shown to editors; "" when it succeeded.
+	Failure string
+	// Stopped is set when the failure stopped the account (told separately).
+	Stopped bool
 }
 
 // stopError: the platform stopped the account; the crawler stops using it.
@@ -218,24 +242,24 @@ func (e stopError) Error() string { return e.message }
 // errNotGroup: the channel's address is not a Facebook group, page or profile.
 var errNotGroup = errors.New("not a Facebook group, page or profile")
 
-func (s *Service) crawl(ctx context.Context, q *sqlc.Queries, t sqlc.ListCrawlTargetsRow) (found, added int, err error) {
+func (s *Service) crawl(ctx context.Context, q *sqlc.Queries, t sqlc.ListCrawlTargetsRow) (found int, newIDs []string, err error) {
 	// The logged-in browser only ever opens a group, a page or a profile, whatever an editor typed
 	if !IsSourceURL(t.Url) {
-		return 0, 0, fmt.Errorf("channel address %q: %w", t.Url, errNotGroup)
+		return 0, nil, fmt.Errorf("channel address %q: %w", t.Url, errNotGroup)
 	}
 	dir, err := ProfileDir(s.profiles, t.SecretRef)
 	if err != nil {
-		return 0, 0, err
+		return 0, nil, err
 	}
 	page, err := s.browser.Fetch(ctx, dir, feedURL(t.Url))
 	if err != nil {
-		return 0, 0, err
+		return 0, nil, err
 	}
 	switch page.State {
 	case PageCheckpoint:
-		return 0, 0, stopError{status: sqlc.BotStatusCheckpoint, message: checkpointMessage}
+		return 0, nil, stopError{status: sqlc.BotStatusCheckpoint, message: checkpointMessage}
 	case PageLoggedOut:
-		return 0, 0, stopError{status: sqlc.BotStatusError, message: loggedOutMessage}
+		return 0, nil, stopError{status: sqlc.BotStatusError, message: loggedOutMessage}
 	}
 
 	items := postedToday(Extract(page.Payloads), s.now())
@@ -247,7 +271,7 @@ func (s *Service) crawl(ctx context.Context, q *sqlc.Queries, t sqlc.ListCrawlTa
 				return fmt.Errorf("post %s: %w", it.ExternalID, err)
 			}
 			if ok {
-				added++
+				newIDs = append(newIDs, "fb-"+it.ExternalID)
 			}
 		}
 		if err := qtx.MarkChannelCrawled(ctx, t.ID); err != nil {
@@ -256,9 +280,9 @@ func (s *Service) crawl(ctx context.Context, q *sqlc.Queries, t sqlc.ListCrawlTa
 		return qtx.MarkBotUsed(ctx, t.BotID)
 	})
 	if err != nil {
-		return 0, 0, err
+		return 0, nil, err
 	}
-	return len(items), added, nil
+	return len(items), newIDs, nil
 }
 
 // Source kinds: what a channel's address points at.

@@ -103,9 +103,9 @@ func TestCreateValidatesAndNotifies(t *testing.T) {
 	if r.Name != "Nguyễn Văn A" || r.PostTitle != "Tiêu đề live" || r.PostState != "published" || r.Status != "open" {
 		t.Errorf("request = %+v", r)
 	}
-	// One message, with a link to the admin and nothing about the requester or the post
-	if len(out.msgs) != 1 || !strings.Contains(out.msgs[0], "https://dramadar.example/admin/takedowns") ||
-		strings.Contains(out.msgs[0], "Nguyễn") || strings.Contains(out.msgs[0], "Tiêu đề") {
+	// One message naming the post, with a link to the admin, and nothing about the requester
+	if len(out.msgs) != 1 || out.msgs[0] != "🛑 New revoke request for “Tiêu đề live”.\nhttps://dramadar.example/admin/takedowns" ||
+		strings.Contains(out.msgs[0], "Nguyễn") {
 		t.Errorf("messages = %q", out.msgs)
 	}
 }

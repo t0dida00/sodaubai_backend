@@ -109,6 +109,15 @@ func (in *Input) normalize() error {
 	return nil
 }
 
+// shortTitle keeps a post's title on one line, at most 90 characters, for a notification.
+func shortTitle(title string) string {
+	title = strings.Join(strings.Fields(title), " ")
+	if utf8.RuneCountInString(title) > 90 {
+		return strings.TrimSpace(string([]rune(title)[:89])) + "…"
+	}
+	return title
+}
+
 func contains(list []string, v string) bool {
 	for _, x := range list {
 		if x == v {
@@ -138,7 +147,7 @@ func (s *Service) Create(ctx context.Context, in Input) (int64, error) {
 		return 0, err
 	}
 	s.notify.Once(ctx, fmt.Sprintf("takedown:%d", id),
-		"A new revoke request is waiting.", "/admin/takedowns")
+		fmt.Sprintf("🛑 New revoke request for “%s”.", shortTitle(title)), "/admin/takedowns")
 	return id, nil
 }
 

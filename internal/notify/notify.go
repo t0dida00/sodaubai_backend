@@ -1,8 +1,11 @@
 // Package notify tells the editors, outside the admin, about what needs a
 // person: a crawler account stopped, channels that keep failing to crawl,
-// drafts about to be rejected, a takedown request. Messages go to a Telegram
-// chat. They carry counts, channel and bot names and admin links only: never
-// a post's text or the names of the people in it.
+// drafts about to be rejected, a takedown request, a post suggestion, and the
+// outcome of every crawl. Messages go to the editors' Telegram chat. They
+// carry counts, channel and bot names, admin links and, since 2026-12-09 at
+// the owner's request, the titles (first line) of new relevant posts and of a
+// post a takedown request is about: never more of a post's text, and never a
+// requester's or participant's name.
 package notify
 
 import (
@@ -10,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
@@ -39,7 +43,8 @@ type Telegram struct {
 	HTTP *http.Client
 }
 
-// Send posts text to the chat (sendMessage).
+// Send posts text to the chat (sendMessage). The text is Telegram HTML: plain
+// text must have &, < and > escaped (Once does it); <a href> makes a link.
 func (t Telegram) Send(ctx context.Context, text string) error {
 	base, client := t.URL, t.HTTP
 	if base == "" {
@@ -48,7 +53,7 @@ func (t Telegram) Send(ctx context.Context, text string) error {
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Second}
 	}
-	body, _ := json.Marshal(map[string]any{"chat_id": t.ChatID, "text": text, "disable_web_page_preview": true})
+	body, _ := json.Marshal(map[string]any{"chat_id": t.ChatID, "text": text, "parse_mode": "HTML", "disable_web_page_preview": true})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/bot"+t.Token+"/sendMessage", bytes.NewReader(body))
 	if err != nil {
 		return err
@@ -122,6 +127,13 @@ func withLink(cfg Config, text, path string) string {
 // or remembered while notifications are off or not set up. A failed send is
 // logged and forgotten, so a later call tries again.
 func (s *Service) Once(ctx context.Context, key, text, path string) {
+	s.OnceBuilt(ctx, key, func(site string) string { return html.EscapeString(withLink(Config{SiteURL: site}, text, path)) })
+}
+
+// OnceBuilt is Once for a message that needs the site address itself (several
+// links, e.g. one per post): build gets it ("" when not set) and returns the
+// whole text as Telegram HTML (escape what is plain text: html.EscapeString).
+func (s *Service) OnceBuilt(ctx context.Context, key string, build func(siteURL string) string) {
 	if s == nil {
 		return
 	}
@@ -142,12 +154,56 @@ func (s *Service) Once(ctx context.Context, key, text, path string) {
 	if n == 0 {
 		return
 	}
-	if err := s.send(ctx, cfg, withLink(cfg, text, path)); err != nil {
-		s.logger.WarnContext(ctx, "notification not sent", "key", key, "err", err)
-		if err := q.ReleaseNotification(ctx, key); err != nil {
-			s.logger.ErrorContext(ctx, "notification", "key", key, "err", err)
+	for i, part := range Split(build(strings.TrimRight(cfg.SiteURL, "/")), MaxMessage) {
+		if err := s.send(ctx, cfg, part); err != nil {
+			s.logger.WarnContext(ctx, "notification not sent", "key", key, "part", i+1, "err", err)
+			// Nothing went out yet: a later call tries again. Part of it went out: it is not repeated.
+			if i == 0 {
+				if err := q.ReleaseNotification(ctx, key); err != nil {
+					s.logger.ErrorContext(ctx, "notification", "key", key, "err", err)
+				}
+			}
+			return
 		}
 	}
+}
+
+// MaxMessage is the most characters sent in one Telegram message (its limit
+// is 4096; some room is kept).
+const MaxMessage = 4000
+
+// Split cuts text into messages of at most max characters, between lines (a
+// single longer line is cut where it must).
+func Split(text string, max int) []string {
+	var parts []string
+	var cur strings.Builder
+	n := 0
+	flush := func() {
+		if n > 0 {
+			parts = append(parts, cur.String())
+			cur.Reset()
+			n = 0
+		}
+	}
+	for _, line := range strings.Split(text, "\n") {
+		runes := []rune(line)
+		for len(runes) > max {
+			flush()
+			parts = append(parts, string(runes[:max]))
+			runes = runes[max:]
+		}
+		if n > 0 && n+1+len(runes) > max {
+			flush()
+		}
+		if n > 0 {
+			cur.WriteByte('\n')
+			n++
+		}
+		cur.WriteString(string(runes))
+		n += len(runes)
+	}
+	flush()
+	return parts
 }
 
 // Test sends a test message now, with the current configuration (even when
@@ -160,7 +216,7 @@ func (s *Service) Test(ctx context.Context) error {
 	if cfg.Token == "" || cfg.ChatID == "" {
 		return httpx.Invalid("Save the bot token and the chat ID before sending a test")
 	}
-	if err := s.send(ctx, cfg, withLink(cfg, "Sổ Đầu Bài: test message. Notifications for the editors will be sent here.", "/admin")); err != nil {
+	if err := s.send(ctx, cfg, html.EscapeString(withLink(cfg, "Sổ Đầu Bài: test message. Notifications for the editors will be sent here.", "/admin"))); err != nil {
 		return httpx.Invalid("Telegram did not accept the message: %s", telegramReason(err))
 	}
 	return nil

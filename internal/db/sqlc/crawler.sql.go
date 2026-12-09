@@ -218,6 +218,47 @@ func (q *Queries) ListCrawlTargets(ctx context.Context, arg ListCrawlTargetsPara
 	return items, nil
 }
 
+const listReportedPosts = `-- name: ListReportedPosts :many
+SELECT id, summary, relevance, (relevance_checked_at IS NOT NULL)::boolean AS checked
+FROM posts
+WHERE id = ANY($1::text[])
+ORDER BY posted_at DESC, seq
+`
+
+type ListReportedPostsRow struct {
+	ID        string
+	Summary   string
+	Relevance string
+	Checked   bool
+}
+
+// The new posts of a crawl, for its report: title, label, and whether the
+// classifier has judged them yet.
+func (q *Queries) ListReportedPosts(ctx context.Context, ids []string) ([]ListReportedPostsRow, error) {
+	rows, err := q.db.Query(ctx, listReportedPosts, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReportedPostsRow{}
+	for rows.Next() {
+		var i ListReportedPostsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Summary,
+			&i.Relevance,
+			&i.Checked,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markBotUsed = `-- name: MarkBotUsed :exec
 UPDATE bot_accounts SET last_used_at = now() WHERE id = $1
 `

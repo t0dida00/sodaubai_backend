@@ -18,6 +18,7 @@ import (
 	"dramadar-backend/internal/classifier"
 	"dramadar-backend/internal/config"
 	"dramadar-backend/internal/crawler"
+	"dramadar-backend/internal/crawlreport"
 	"dramadar-backend/internal/db"
 	"dramadar-backend/internal/hf"
 	"dramadar-backend/internal/jev"
@@ -92,6 +93,16 @@ func run(logger *slog.Logger) error {
 		host, _ := os.Hostname()
 		deps.Crawler = crawler.NewService(pool, crawler.Chrome{Scrolls: crawler.DefaultScrolls, Path: cfg.ChromePath, NoSandbox: cfg.ChromeNoSandbox}, logger, profiles, "crawler-"+host)
 		deps.Crawler.Notify = deps.Notify
+		// Each crawl's outcome goes to the editors' chat; new posts once the classifier has labelled them
+		reporter := crawlreport.New(ctx, pool, deps.Notify, logger)
+		reporter.Classifying = func(ctx context.Context) bool {
+			if cfg.TypeSafeAPIKey == "" {
+				return false
+			}
+			s, err := deps.Settings.Get(ctx)
+			return err == nil && s.AutomationEnabled
+		}
+		deps.Crawler.Report = reporter.Crawled
 		// Crawl each channel automatically at its own interval
 		go crawler.Loop(ctx, deps.Crawler, crawler.ScheduleEvery, logger)
 		logger.Info("crawler enabled: scheduled crawls and the admin buttons", "profiles", profiles)

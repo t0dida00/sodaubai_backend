@@ -31,7 +31,7 @@ func TestTelegramSend(t *testing.T) {
 	if err := tg.Send(context.Background(), "Xin chào"); err != nil {
 		t.Fatal(err)
 	}
-	if path != "/bot123:abc/sendMessage" || got["chat_id"] != "-100" || got["text"] != "Xin chào" {
+	if path != "/bot123:abc/sendMessage" || got["chat_id"] != "-100" || got["text"] != "Xin chào" || got["parse_mode"] != "HTML" {
 		t.Errorf("request = %s %v", path, got)
 	}
 	tg.ChatID = "bad"
@@ -112,5 +112,18 @@ func TestTestMessage(t *testing.T) {
 	f.fail = true
 	if err := s.Test(context.Background()); err == nil || !strings.Contains(err.Error(), "Telegram did not accept the message") {
 		t.Errorf("failed test = %v", err)
+	}
+}
+
+func TestSplitCutsBetweenLines(t *testing.T) {
+	if got := Split("a\nbb\nccc", 5); len(got) != 2 || got[0] != "a\nbb" || got[1] != "ccc" {
+		t.Errorf("split = %q", got)
+	}
+	if got := Split("short", 100); len(got) != 1 || got[0] != "short" {
+		t.Errorf("split = %q", got)
+	}
+	// A single line longer than the limit is cut where it must
+	if got := Split("abcdefgh", 3); len(got) != 3 || got[0] != "abc" || got[2] != "gh" {
+		t.Errorf("split = %q", got)
 	}
 }

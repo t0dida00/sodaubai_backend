@@ -73,3 +73,11 @@ UPDATE bot_accounts SET last_used_at = now() WHERE id = $1;
 UPDATE bot_accounts
 SET status = sqlc.arg(status), status_message = sqlc.arg(message), status_changed_at = now(), updated_at = now()
 WHERE id = sqlc.arg(id);
+
+-- name: ListReportedPosts :many
+-- The new posts of a crawl, for its report: title, label, and whether the
+-- classifier has judged them yet.
+SELECT id, summary, relevance, (relevance_checked_at IS NOT NULL)::boolean AS checked
+FROM posts
+WHERE id = ANY(sqlc.arg(ids)::text[])
+ORDER BY posted_at DESC, seq;
