@@ -73,6 +73,40 @@ func (s *Service) RequestCrawl(ctx context.Context, groupID string) error {
 	return nil
 }
 
+// CancelAll stops every crawl at once, for the admin's "Cancel all" button,
+// and returns how many channels it stopped.
+//
+// It empties the queue and stops every crawl under way, so a pass that is
+// stuck on a channel frees the whole list within seconds instead of running
+// each one to ChannelTimeout. The pass itself ends after its current channels
+// report; the next scheduled pass starts normally.
+func (s *Service) CancelAll(ctx context.Context) (int, error) {
+	q := sqlc.New(s.pool)
+	queued, err := q.CancelAllCrawlRequests(ctx)
+	if err != nil {
+		return 0, err
+	}
+	stopped := map[string]bool{}
+	for _, id := range queued {
+		stopped[id] = true
+	}
+
+	// Copy the cancels out before calling them: each one removes its own entry.
+	s.runningMu.Lock()
+	running := make(map[string]context.CancelFunc, len(s.running))
+	for id, cancel := range s.running {
+		running[id] = cancel
+	}
+	s.runningMu.Unlock()
+	for id, cancel := range running {
+		cancel()
+		stopped[id] = true
+	}
+
+	s.logger.InfoContext(ctx, "all crawls cancelled", "queued", len(queued), "running", len(running))
+	return len(stopped), nil
+}
+
 // RequestCrawlAll queues every tracked channel whose account is active, for
 // the admin's "Crawl all" button, and returns how many were queued. The
 // channels are then crawled one after another by the next pass, as a
@@ -205,6 +239,14 @@ func Register(r *httpx.Router, svc *Service, authSvc *auth.Service, logger *slog
 			return
 		}
 		httpx.JSON(w, http.StatusAccepted, map[string]bool{"queued": true})
+	}))
+	r.Handle(http.MethodPost, "/admin/channels/crawl/cancel", protect(func(w http.ResponseWriter, req *http.Request) {
+		n, err := svc.CancelAll(req.Context())
+		if err != nil {
+			httpx.Respond(w, req, logger, nil, err)
+			return
+		}
+		httpx.JSON(w, http.StatusOK, map[string]int{"cancelled": n})
 	}))
 	r.Handle(http.MethodPost, "/admin/bots/{id}/login", protect(func(w http.ResponseWriter, req *http.Request) {
 		id, err := strconv.ParseInt(req.PathValue("id"), 10, 64)

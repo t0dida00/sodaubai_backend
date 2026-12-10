@@ -530,6 +530,38 @@ func TestAChannelThatHangsIsGivenUp(t *testing.T) {
 	}
 }
 
+// A channel given up on says so, instead of the general browser-error note:
+// cancelling the context makes the browser fail with "context canceled", which
+// would otherwise be shown to editors as a connection problem.
+func TestAGivenUpChannelSaysItRanOutOfTime(t *testing.T) {
+	pool, ctx := setup(t)
+	svc := newService(pool, &hangingFetcher{})
+	group := "nhom-a"
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if _, err := svc.RunOnce(ctx, &group); err != nil {
+			t.Error(err)
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the pass did not give up on the hung channel")
+	}
+
+	var message string
+	if err := pool.QueryRow(ctx,
+		`SELECT coalesce(message, '') FROM automation_runs WHERE kind = 'crawl' AND status = 'failed'`,
+	).Scan(&message); err != nil {
+		t.Fatal(err)
+	}
+	if message != timedOutMessage {
+		t.Errorf("message = %q, want the timeout message", message)
+	}
+}
+
 // A pass does not wait for ever on a login window that nobody closes.
 func TestAPassGivesUpOnAStuckLoginWindow(t *testing.T) {
 	pool, ctx := setup(t)
@@ -554,6 +586,100 @@ func TestAPassGivesUpOnAStuckLoginWindow(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the pass waited for the browser for ever")
+	}
+}
+
+// "Cancel" stops a crawl that is already reading a channel, instead of leaving
+// the editor to wait out ChannelTimeout.
+func TestCancelAllStopsARunningCrawl(t *testing.T) {
+	pool, ctx := setup(t)
+	svc := newService(pool, &hangingFetcher{})
+	// Long enough that the test fails if the cancel does not land.
+	svc.channelTimeout = 30 * time.Second
+	group := "nhom-a"
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if _, err := svc.RunOnce(ctx, &group); err != nil {
+			t.Error(err)
+		}
+	}()
+
+	// Wait until the crawl is on the books, then stop it.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		svc.runningMu.Lock()
+		_, running := svc.running[group]
+		svc.runningMu.Unlock()
+		if running {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the crawl never registered itself as running")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := svc.CancelAll(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the crawl kept going after it was cancelled")
+	}
+
+	// Recorded apart from a crawl that broke by itself.
+	var status, message string
+	if err := pool.QueryRow(ctx,
+		`SELECT status, coalesce(message, '') FROM automation_runs WHERE kind = 'crawl' ORDER BY id DESC LIMIT 1`,
+	).Scan(&status, &message); err != nil {
+		t.Fatal(err)
+	}
+	if status != "cancelled" {
+		t.Errorf("status = %q, want cancelled", status)
+	}
+	if message != cancelledMessage {
+		t.Errorf("message = %q, want the cancelled message", message)
+	}
+}
+
+// Cancelling a queued channel takes it out of the queue, so the next pass
+// leaves it alone.
+func TestCancelAllClearsAQueuedCrawl(t *testing.T) {
+	pool, ctx := setup(t)
+	svc := newService(pool, &fakeFetcher{})
+	group := "nhom-a"
+
+	q := sqlc.New(pool)
+	if err := q.RequestCrawl(ctx, group); err != nil {
+		t.Fatal(err)
+	}
+	stopped, err := svc.CancelAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stopped != 1 {
+		t.Errorf("stopped = %d, want 1", stopped)
+	}
+
+	if n := count(t, pool, `SELECT count(*) FROM tracked_groups WHERE crawl_requested_at IS NOT NULL`); n != 0 {
+		t.Errorf("queued channels = %d, want 0", n)
+	}
+}
+
+// With nothing queued or running, "Cancel all" stops nothing and says so.
+func TestCancelAllStopsNothingWhenIdle(t *testing.T) {
+	pool, ctx := setup(t)
+	svc := newService(pool, &fakeFetcher{})
+
+	stopped, err := svc.CancelAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stopped != 0 {
+		t.Errorf("stopped = %d, want 0", stopped)
 	}
 }
 

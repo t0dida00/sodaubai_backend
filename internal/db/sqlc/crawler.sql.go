@@ -10,6 +10,34 @@ import (
 	"time"
 )
 
+const cancelAllCrawlRequests = `-- name: CancelAllCrawlRequests :many
+UPDATE tracked_groups SET crawl_requested_at = NULL
+WHERE crawl_requested_at IS NOT NULL
+RETURNING id
+`
+
+// Empties the crawl queue for the admin's "Cancel all" button, naming the
+// channels that were waiting so the caller can count what it stopped.
+func (q *Queries) CancelAllCrawlRequests(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, cancelAllCrawlRequests)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const clearCrawlRequest = `-- name: ClearCrawlRequest :exec
 UPDATE tracked_groups SET crawl_requested_at = NULL WHERE id = $1
 `

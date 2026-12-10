@@ -61,6 +61,13 @@ UPDATE tracked_groups SET crawl_requested_at = coalesce(crawl_requested_at, now(
 -- The crawl an editor asked for is over, whatever its outcome: it is not tried again by itself.
 UPDATE tracked_groups SET crawl_requested_at = NULL WHERE id = $1;
 
+-- name: CancelAllCrawlRequests :many
+-- Empties the crawl queue for the admin's "Cancel all" button, naming the
+-- channels that were waiting so the caller can count what it stopped.
+UPDATE tracked_groups SET crawl_requested_at = NULL
+WHERE crawl_requested_at IS NOT NULL
+RETURNING id;
+
 -- name: MarkBotUsed :exec
 UPDATE bot_accounts SET last_used_at = now() WHERE id = $1;
 

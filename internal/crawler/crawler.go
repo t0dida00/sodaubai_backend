@@ -52,6 +52,8 @@ const (
 	checkpointMessage = "Facebook asked to verify the account (checkpoint). Resolve it on the account, then activate it again."
 	failedMessage     = "Could not crawl the channel (browser or connection error). See the server log for the reason."
 	notGroupMessage   = "This channel's address is not a Facebook group, page or profile, so it cannot be crawled: correct the address or pause the channel."
+	timedOutMessage   = "The channel took longer than the limit and was given up on. The page never finished loading: check the account's session and the server's connection."
+	cancelledMessage  = "The crawl was cancelled from the admin."
 	loggedOutMessage  = "The login session expired. Log in again on the crawler machine, then activate the account again."
 )
 
@@ -86,6 +88,10 @@ type Service struct {
 	// channelTimeout and lockWait are ChannelTimeout and LockWait; tests
 	// shorten them so they do not wait out the real limits.
 	channelTimeout, lockWait time.Duration
+	// running cancels the crawl of a channel the admin's "Cancel" button stops.
+	// One entry per channel being read right now, removed when it finishes.
+	running   map[string]context.CancelFunc
+	runningMu sync.Mutex
 }
 
 // NewService creates a Service. profiles is the directory holding one browser
@@ -95,6 +101,7 @@ func NewService(pool *pgxpool.Pool, browser Browser, logger *slog.Logger, profil
 		pool: pool, browser: browser, logger: logger, profiles: profiles, workerID: workerID,
 		now: time.Now, pause: sleep, wake: make(chan struct{}, 1), open: map[string]bool{},
 		channelTimeout: ChannelTimeout, lockWait: LockWait,
+		running: map[string]context.CancelFunc{},
 	}
 }
 
@@ -247,10 +254,29 @@ func (s *Service) RunOnce(ctx context.Context, groupID *string) (Result, error) 
 func (s *Service) runWithTimeout(ctx context.Context, q *sqlc.Queries, t sqlc.ListCrawlTargetsRow) (found, added int, runErr, err error) {
 	runCtx, cancel := context.WithTimeout(ctx, s.channelTimeout)
 	defer cancel()
+	// Let "Cancel" reach this crawl while it runs; forget it again when it ends.
+	s.runningMu.Lock()
+	s.running[t.ID] = cancel
+	s.runningMu.Unlock()
+	defer func() {
+		s.runningMu.Lock()
+		delete(s.running, t.ID)
+		s.runningMu.Unlock()
+	}()
+
 	found, added, runErr, err = s.run(runCtx, q, t)
-	// The channel ran out of time, not the pass: say so and let the pass continue.
+	// Cancelled by an editor: the pass carries on with the next channel, as after a timeout.
+	if ctx.Err() == nil && errors.Is(runCtx.Err(), context.Canceled) {
+		s.logger.Info("channel cancelled by an editor", "group", t.ID, "bot", t.BotLabel)
+		if runErr == nil {
+			runErr = errCancelled
+		}
+		err = nil
+	}
+	// The channel ran out of time, not the pass: let the pass carry on with the next one.
+	// run() has already recorded it as timed out.
 	if ctx.Err() == nil && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-		s.logger.Error("channel gave up: it took longer than the limit", "group", t.ID, "bot", t.BotLabel, "limit", s.channelTimeout)
+		s.logger.Error("channel gave up: it took longer than the limit", "group", t.ID, "bot", t.BotLabel, "limit", s.channelTimeout, "err", runErr)
 		if runErr == nil {
 			runErr = errTimedOut
 		}
@@ -258,6 +284,9 @@ func (s *Service) runWithTimeout(ctx context.Context, q *sqlc.Queries, t sqlc.Li
 	}
 	return found, added, runErr, err
 }
+
+// errCancelled is the reason recorded when an editor stopped the crawl.
+var errCancelled = errors.New("the crawl was cancelled")
 
 // errTimedOut is the reason recorded when a channel hit ChannelTimeout.
 var errTimedOut = errors.New("the channel took longer than the limit")
@@ -302,6 +331,15 @@ func (s *Service) run(ctx context.Context, q *sqlc.Queries, t sqlc.ListCrawlTarg
 	}
 	found, newIDs, runErr := s.crawl(ctx, q, t)
 	added = len(newIDs)
+	// Out of time: the browser was cancelled, so its own error says "context canceled".
+	// Report the limit instead, or editors read a timeout as a connection problem.
+	if runErr != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		runErr = errTimedOut
+	}
+	// Stopped by an editor: the same cancelled browser, but a person's decision, not a fault.
+	if runErr != nil && errors.Is(ctx.Err(), context.Canceled) {
+		runErr = errCancelled
+	}
 	// A crawl an editor asked for is over now, whatever its outcome.
 	if err := q.ClearCrawlRequest(context.WithoutCancel(ctx), t.ID); err != nil {
 		return 0, 0, runErr, err
@@ -311,8 +349,15 @@ func (s *Service) run(ctx context.Context, q *sqlc.Queries, t sqlc.ListCrawlTarg
 		status = "failed"
 		// Shown to editors: the platform's stop reason, or a general note (the details are in the log).
 		text := failedMessage
-		if errors.Is(runErr, errNotGroup) {
+		switch {
+		case errors.Is(runErr, errNotGroup):
 			text = notGroupMessage
+		// A timeout is not a browser error: say which limit was hit, so the log is not the only place that knows
+		case errors.Is(runErr, errTimedOut):
+			text = timedOutMessage
+		// An editor stopped it: its own status, so the crawl log keeps people apart from faults
+		case errors.Is(runErr, errCancelled):
+			status, text = "cancelled", cancelledMessage
 		}
 		message = &text
 		var stop stopError
