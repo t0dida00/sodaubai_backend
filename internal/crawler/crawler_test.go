@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -418,6 +419,85 @@ func (f *blockingFetcher) Login(ctx context.Context, profileDir string, _ time.D
 }
 
 func (f *blockingFetcher) Fetch(context.Context, string, string) (Page, error) { return Page{}, nil }
+
+// Two accounts read at the same time; one account reads its channels one after
+// another.
+func TestAccountsCrawlSideBySide(t *testing.T) {
+	pool, ctx := setup(t)
+	// Bot 2 gets an account of its own and a second channel, so both accounts have two.
+	if _, err := pool.Exec(ctx, `UPDATE bot_accounts SET status = 'active' WHERE id = 2`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE tracked_groups SET bot_account_id = 2, last_crawled_at = NULL WHERE id = 'nhom-d'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE tracked_groups SET last_crawled_at = NULL WHERE id = 'nhom-b'`); err != nil {
+		t.Fatal(err)
+	}
+
+	fetch := &overlapFetcher{hold: 150 * time.Millisecond, profiles: map[string]int{}}
+	svc := newService(pool, fetch)
+
+	if _, err := svc.RunOnce(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Each account opened both of its channels, and never two of them at once.
+	if fetch.maxPerProfile() != 1 {
+		t.Errorf("an account read %d channels at once, want 1", fetch.maxPerProfile())
+	}
+	// The two accounts did overlap: that is what makes the pass parallel.
+	if !fetch.overlapped {
+		t.Error("the two accounts never read at the same time")
+	}
+	if n := count(t, pool, `SELECT count(*) FROM automation_runs WHERE kind = 'crawl' AND status = 'succeeded'`); n != 4 {
+		t.Errorf("successful runs = %d, want 4 (two channels for each of the two accounts)", n)
+	}
+}
+
+// overlapFetcher records how many channels each profile reads at once, and
+// whether two different profiles ever read together.
+type overlapFetcher struct {
+	hold time.Duration
+
+	mu         sync.Mutex
+	profiles   map[string]int // channels open right now, per profile
+	peak       int            // the most one profile ever had open
+	live       int            // channels open right now, all profiles
+	overlapped bool           // two profiles read at the same time
+}
+
+func (f *overlapFetcher) Login(context.Context, string, time.Duration) error { return nil }
+
+func (f *overlapFetcher) Fetch(ctx context.Context, profileDir, _ string) (Page, error) {
+	f.mu.Lock()
+	f.profiles[profileDir]++
+	f.live++
+	if f.profiles[profileDir] > f.peak {
+		f.peak = f.profiles[profileDir]
+	}
+	if f.live > 1 {
+		f.overlapped = true
+	}
+	f.mu.Unlock()
+
+	select {
+	case <-time.After(f.hold):
+	case <-ctx.Done():
+	}
+
+	f.mu.Lock()
+	f.profiles[profileDir]--
+	f.live--
+	f.mu.Unlock()
+	return Page{Payloads: []string{feedJSON}}, nil
+}
+
+func (f *overlapFetcher) maxPerProfile() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.peak
+}
 
 // A channel whose browser never answers is given up on, and the pass carries on.
 func TestAChannelThatHangsIsGivenUp(t *testing.T) {

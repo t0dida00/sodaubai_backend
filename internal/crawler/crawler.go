@@ -166,42 +166,78 @@ func (s *Service) RunOnce(ctx context.Context, groupID *string) (Result, error) 
 	if err != nil {
 		return res, err
 	}
-	stopped := map[int64]bool{} // accounts stopped during this pass
-
-	crawled := 0 // channels actually opened in this pass, to space them out
+	/*
+	 * The channels are grouped by account and each account is read by a goroutine of its own: two accounts are two
+	 * people, so they read side by side, while one account reads its own channels one after another with the usual
+	 * gap between them. Before 2026-12-10 the whole pass was sequential, which made a pass as slow as the sum of
+	 * every channel however many accounts were available.
+	 */
+	byBot := map[int64][]sqlc.ListCrawlTargetsRow{}
+	order := []int64{} // the accounts in the order the query gave them, so a requested channel still goes first
 	for _, t := range targets {
-		if err := ctx.Err(); err != nil {
-			return res, err
-		}
-		if t.BotStatus != sqlc.BotStatusActive || stopped[t.BotID] {
+		if t.BotStatus != sqlc.BotStatusActive {
 			s.logger.Info("channel skipped: its account is not active", "group", t.ID, "bot", t.BotLabel)
 			continue
 		}
-		// Between two channels, wait: one reader does not open them back to back.
-		if crawled > 0 {
-			gap := channelGap()
-			s.logger.Info("waiting before the next channel", "group", t.ID, "wait", gap.Round(time.Second))
-			s.pause(ctx, gap)
-			if err := ctx.Err(); err != nil {
-				return res, err
-			}
+		if _, seen := byBot[t.BotID]; !seen {
+			order = append(order, t.BotID)
 		}
-		crawled++
-		found, added, runErr, err := s.runWithTimeout(ctx, q, t)
-		if err != nil {
-			return res, err
-		}
-		if runErr != nil {
-			res.Failed++
-			var stop stopError
-			stopped[t.BotID] = errors.As(runErr, &stop)
-			continue
-		}
-		res.Channels++
-		res.Found += found
-		res.New += added
+		byBot[t.BotID] = append(byBot[t.BotID], t)
 	}
-	return res, nil
+
+	var (
+		mu      sync.Mutex
+		passErr error
+		wg      sync.WaitGroup
+	)
+	for _, botID := range order {
+		wg.Add(1)
+		go func(channels []sqlc.ListCrawlTargetsRow) {
+			defer wg.Done()
+			// One account: its channels one after another, and it stops for good once the platform stops it.
+			for i, t := range channels {
+				if ctx.Err() != nil {
+					return
+				}
+				if i > 0 {
+					gap := channelGap()
+					s.logger.Info("waiting before the next channel", "group", t.ID, "bot", t.BotLabel, "wait", gap.Round(time.Second))
+					s.pause(ctx, gap)
+					if ctx.Err() != nil {
+						return
+					}
+				}
+				found, added, runErr, err := s.runWithTimeout(ctx, q, t)
+				mu.Lock()
+				switch {
+				case err != nil:
+					if passErr == nil {
+						passErr = err
+					}
+				case runErr != nil:
+					res.Failed++
+				default:
+					res.Channels++
+					res.Found += found
+					res.New += added
+				}
+				mu.Unlock()
+				if err != nil {
+					return
+				}
+				var stop stopError
+				if errors.As(runErr, &stop) {
+					// The platform stopped this account: its remaining channels are left for a later pass.
+					return
+				}
+			}
+		}(byBot[botID])
+	}
+	wg.Wait()
+	if passErr != nil {
+		return res, passErr
+	}
+	return res, ctx.Err()
 }
 
 // runWithTimeout crawls one channel under ChannelTimeout. The deadline covers
