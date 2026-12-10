@@ -83,6 +83,9 @@ type Service struct {
 	// open holds the profile directory of every login window on screen.
 	open   map[string]bool
 	openMu sync.Mutex
+	// channelTimeout and lockWait are ChannelTimeout and LockWait; tests
+	// shorten them so they do not wait out the real limits.
+	channelTimeout, lockWait time.Duration
 }
 
 // NewService creates a Service. profiles is the directory holding one browser
@@ -91,6 +94,7 @@ func NewService(pool *pgxpool.Pool, browser Browser, logger *slog.Logger, profil
 	return &Service{
 		pool: pool, browser: browser, logger: logger, profiles: profiles, workerID: workerID,
 		now: time.Now, pause: sleep, wake: make(chan struct{}, 1), open: map[string]bool{},
+		channelTimeout: ChannelTimeout, lockWait: LockWait,
 	}
 }
 
@@ -140,7 +144,13 @@ func ProfileDir(profiles, secretRef string) (string, error) {
 func (s *Service) RunOnce(ctx context.Context, groupID *string) (Result, error) {
 	var res Result
 	// A pass must be alone: no login window may be open while it drives a browser.
-	s.busy.Lock()
+	// It waits for the windows to close, but not for ever — a login window lasts
+	// at most LoginWait, so a lock still held well past that is one nothing will
+	// release, and a pass blocked on it would never crawl again.
+	if !s.lockBusy(ctx) {
+		s.logger.Warn("crawl skipped: the browser is still busy", "waited", s.lockWait)
+		return res, nil
+	}
 	defer s.busy.Unlock()
 	settings, err := setting.NewService(s.pool).Get(ctx)
 	if err != nil {
@@ -177,7 +187,7 @@ func (s *Service) RunOnce(ctx context.Context, groupID *string) (Result, error) 
 			}
 		}
 		crawled++
-		found, added, runErr, err := s.run(ctx, q, t)
+		found, added, runErr, err := s.runWithTimeout(ctx, q, t)
 		if err != nil {
 			return res, err
 		}
@@ -192,6 +202,57 @@ func (s *Service) RunOnce(ctx context.Context, groupID *string) (Result, error) 
 		res.New += added
 	}
 	return res, nil
+}
+
+// runWithTimeout crawls one channel under ChannelTimeout. The deadline covers
+// the browser work only: a channel that hangs is given up on and recorded as
+// failed, and the pass carries on with the next one. A pass cancelled from
+// outside still stops altogether, because that error reaches ctx as well.
+func (s *Service) runWithTimeout(ctx context.Context, q *sqlc.Queries, t sqlc.ListCrawlTargetsRow) (found, added int, runErr, err error) {
+	runCtx, cancel := context.WithTimeout(ctx, s.channelTimeout)
+	defer cancel()
+	found, added, runErr, err = s.run(runCtx, q, t)
+	// The channel ran out of time, not the pass: say so and let the pass continue.
+	if ctx.Err() == nil && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+		s.logger.Error("channel gave up: it took longer than the limit", "group", t.ID, "bot", t.BotLabel, "limit", s.channelTimeout)
+		if runErr == nil {
+			runErr = errTimedOut
+		}
+		err = nil
+	}
+	return found, added, runErr, err
+}
+
+// errTimedOut is the reason recorded when a channel hit ChannelTimeout.
+var errTimedOut = errors.New("the channel took longer than the limit")
+
+// LockWait is how long a pass waits for the open login windows before it gives
+// up and leaves the crawl to the next tick. It is longer than LoginWait, so a
+// window a person is still using is always waited out.
+const LockWait = LoginWait + time.Minute
+
+// lockBusy takes the browser for a pass, waiting up to LockWait. It reports
+// whether it got it; the caller must unlock when it did.
+func (s *Service) lockBusy(ctx context.Context) bool {
+	got := make(chan struct{})
+	go func() {
+		s.busy.Lock()
+		close(got)
+	}()
+	t := time.NewTimer(s.lockWait)
+	defer t.Stop()
+	select {
+	case <-got:
+		return true
+	case <-ctx.Done():
+	case <-t.C:
+	}
+	// The waiting goroutine still holds the lock once it is granted, so give it back.
+	go func() {
+		<-got
+		s.busy.Unlock()
+	}()
+	return false
 }
 
 // run crawls one channel and records it as a run. runErr is why the crawl

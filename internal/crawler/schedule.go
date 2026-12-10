@@ -10,6 +10,12 @@ import (
 // ScheduleEvery is how often the schedule looks for channels that are due.
 const ScheduleEvery = time.Minute
 
+// ChannelTimeout is how long one channel may take. A browser that stops
+// answering — a page that never settles, a window nobody closes — used to hold
+// the pass for ever, since nothing above it set a deadline. The channel is
+// given up on, recorded as failed, and the pass moves to the next one.
+const ChannelTimeout = 5 * time.Minute
+
 // MinChannelGap and MaxChannelGap bound the wait between two channels of one
 // pass. The crawler drives a real browser through a social network, so it does
 // not open one channel after another without pause; the wait is drawn anew

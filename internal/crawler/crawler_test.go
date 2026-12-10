@@ -45,8 +45,11 @@ var feedDay = time.Unix(1796560500, 0)
 func newService(pool *pgxpool.Pool, b Browser) *Service {
 	svc := NewService(pool, b, slog.New(slog.NewTextHandler(io.Discard, nil)), "/profiles", "crawler-test")
 	svc.now = func() time.Time { return feedDay }
-	// Tests must not wait out the gap the crawler keeps between two channels.
+	// Tests must not wait out the gap the crawler keeps between two channels,
+	// nor the real channel and lock limits.
 	svc.pause = func(context.Context, time.Duration) {}
+	svc.channelTimeout = 300 * time.Millisecond
+	svc.lockWait = 300 * time.Millisecond
 	return svc
 }
 
@@ -415,6 +418,77 @@ func (f *blockingFetcher) Login(ctx context.Context, profileDir string, _ time.D
 }
 
 func (f *blockingFetcher) Fetch(context.Context, string, string) (Page, error) { return Page{}, nil }
+
+// A channel whose browser never answers is given up on, and the pass carries on.
+func TestAChannelThatHangsIsGivenUp(t *testing.T) {
+	pool, ctx := setup(t)
+	// The fetch blocks until its context is done, as a hung browser would.
+	svc := newService(pool, &hangingFetcher{})
+	group := "nhom-a"
+
+	done := make(chan Result, 1)
+	go func() {
+		res, err := svc.RunOnce(ctx, &group)
+		if err != nil {
+			t.Error(err)
+		}
+		done <- res
+	}()
+
+	select {
+	case res := <-done:
+		if res.Failed != 1 || res.Channels != 0 {
+			t.Errorf("result = %+v, want the channel counted as failed", res)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the pass did not give up on the hung channel")
+	}
+
+	// It is recorded as a failed run, so the admin shows why.
+	if n := count(t, pool, `SELECT count(*) FROM automation_runs WHERE kind = 'crawl' AND status = 'failed'`); n != 1 {
+		t.Errorf("failed runs = %d, want 1", n)
+	}
+}
+
+// A pass does not wait for ever on a login window that nobody closes.
+func TestAPassGivesUpOnAStuckLoginWindow(t *testing.T) {
+	pool, ctx := setup(t)
+	svc := newService(pool, &fakeFetcher{})
+	// A login window that is never released: the read side stays held.
+	svc.busy.RLock()
+	defer svc.busy.RUnlock()
+
+	done := make(chan Result, 1)
+	go func() {
+		res, err := svc.RunOnce(ctx, nil)
+		if err != nil {
+			t.Error(err)
+		}
+		done <- res
+	}()
+
+	select {
+	case res := <-done:
+		if res != (Result{}) {
+			t.Errorf("result = %+v, want an empty pass", res)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the pass waited for the browser for ever")
+	}
+}
+
+// hangingFetcher never answers: it returns only once its context is done.
+type hangingFetcher struct{}
+
+func (hangingFetcher) Login(ctx context.Context, _ string, _ time.Duration) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func (hangingFetcher) Fetch(ctx context.Context, _, _ string) (Page, error) {
+	<-ctx.Done()
+	return Page{}, ctx.Err()
+}
 
 // A channel never crawled before reads the same window as any other: the last
 // three hours, not its whole feed.
