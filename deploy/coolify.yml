@@ -33,8 +33,12 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:?}
       INTERNAL_TOKEN: ${SERVICE_PASSWORD_64_INTERNAL}
-      # The site's public address, for the links in Telegram notifications.
+      # The site's public address, for the links in Telegram notifications and
+      # for the webhook the API registers for the Publish/Reject buttons.
       ADMIN_BASE_URL: ${SITE_URL:-}
+      # Turns on the buttons under a draft's Telegram message (16+ characters).
+      # Empty: no buttons and no webhook.
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
       TYPESAFE_API_KEY: ${TYPESAFE_API_KEY:-}
       HF_TOKEN: ${HF_TOKEN:-}
     volumes:

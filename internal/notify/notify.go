@@ -82,6 +82,21 @@ func (t Telegram) Answer(ctx context.Context, callbackID, text string) error {
 	return t.call(ctx, "answerCallbackQuery", map[string]any{"callback_query_id": callbackID, "text": text})
 }
 
+// SetWebhook tells Telegram where to post the updates for this bot. Without
+// it a button press reaches nobody, so the buttons look dead: Telegram only
+// delivers presses to the address registered here (or to getUpdates, which we
+// do not use). It is called again on every start, which is harmless — the
+// address simply replaces the one held before, so a new token, a new secret
+// or a new domain takes effect by itself.
+//
+// allowed limits what Telegram sends us; "callback_query" is the presses.
+func (t Telegram) SetWebhook(ctx context.Context, url string) error {
+	return t.call(ctx, "setWebhook", map[string]any{
+		"url":             url,
+		"allowed_updates": []string{"callback_query"},
+	})
+}
+
 // call posts body to one of the bot API's methods.
 func (t Telegram) call(ctx context.Context, method string, body map[string]any) error {
 	base, client := t.URL, t.HTTP

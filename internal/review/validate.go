@@ -6,8 +6,6 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
-
-	"dramadar-backend/internal/post"
 )
 
 // ValidationError explains, in Vietnamese for the editor, why input was refused.
@@ -34,7 +32,9 @@ const (
 )
 
 // normalizeUpdate trims and validates u in place.
-func normalizeUpdate(u *Update) error {
+// normalizeUpdate checks an edit. allowed is every topic value a post may
+// carry: the built-in ones and the ones editors have added (internal/topic).
+func normalizeUpdate(u *Update, allowed []string) error {
 	u.Location = strings.TrimSpace(u.Location)
 	u.Summary = strings.TrimSpace(u.Summary)
 
@@ -75,7 +75,7 @@ func normalizeUpdate(u *Update) error {
 	}
 	var categories []string
 	for _, c := range u.Categories {
-		if !slices.Contains(post.Categories, c) {
+		if !slices.Contains(allowed, c) {
 			return invalid("Unknown topic: %s", c)
 		}
 		if !slices.Contains(categories, c) {

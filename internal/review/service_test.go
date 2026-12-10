@@ -40,7 +40,7 @@ func TestSubjectKindFallsBackToTheFirstName(t *testing.T) {
 	}
 	// An empty kind becomes the first of the names
 	u := valid("MASTER ANH ĐỨC, Nguyễn Anh Đức", "  ")
-	if err := normalizeUpdate(&u); err != nil {
+	if err := normalizeUpdate(&u, post.Categories); err != nil {
 		t.Fatalf("empty kind: %v", err)
 	}
 	if u.Subject.Kind != "MASTER ANH ĐỨC" {
@@ -48,12 +48,12 @@ func TestSubjectKindFallsBackToTheFirstName(t *testing.T) {
 	}
 	// A kind the editor typed is kept
 	u = valid("Spa K", " Spa ")
-	if err := normalizeUpdate(&u); err != nil || u.Subject.Kind != "Spa" {
+	if err := normalizeUpdate(&u, post.Categories); err != nil || u.Subject.Kind != "Spa" {
 		t.Errorf("typed kind = %q, %v", u.Subject.Kind, err)
 	}
 	// A subject with no name at all is still refused
 	u = valid("  ", "")
-	if err := normalizeUpdate(&u); err == nil {
+	if err := normalizeUpdate(&u, post.Categories); err == nil {
 		t.Error("a subject without a name was accepted")
 	}
 }

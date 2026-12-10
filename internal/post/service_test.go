@@ -103,9 +103,28 @@ func TestListEscapesLikeWildcardsInPatterns(t *testing.T) {
 	}
 }
 
+func TestParseQueryTakesATopicEditorsAdded(t *testing.T) {
+	for raw, want := range map[string]string{
+		"hang-gia":  "hang-gia",  // a topic an editor added
+		"lua-dao":   "lua-dao",   // a built-in one
+		"all":       "all",       //
+		"Hàng giả":  CategoryAll, // a name, not a value
+		"hang gia":  CategoryAll, //
+		"HANG-GIA":  CategoryAll, //
+		"hang_gia":  CategoryAll, //
+		"../secret": CategoryAll, //
+	} {
+		if got := ParseQuery(url.Values{"category": {raw}}).Category; got != want {
+			t.Errorf("category %q = %q, want %q", raw, got, want)
+		}
+	}
+}
+
 func TestParseQueryFallsBackToDefaults(t *testing.T) {
+	// A category shaped like a word is not a topic value, so it falls back; one that is shaped
+	// like a value is taken even when no topic holds it, since editors add topics of their own.
 	got := ParseQuery(url.Values{
-		"q": {"  quán  "}, "category": {"khong-co"}, "range": {"1y"}, "sort": {"random"}, "page": {"-2"},
+		"q": {"  quán  "}, "category": {"Không Có"}, "range": {"1y"}, "sort": {"random"}, "page": {"-2"},
 	})
 	want := Query{Q: "quán", Category: CategoryAll, Range: Range7d, Sort: SortNewest, Page: 1}
 	if got != want {

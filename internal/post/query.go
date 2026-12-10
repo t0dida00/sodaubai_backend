@@ -2,7 +2,6 @@ package post
 
 import (
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -22,6 +21,23 @@ var Categories = []string{
 	"bat-dong-san", "y-te", "viec-lam", "tai-chinh", "cong-nghe", "thu-cung",
 	"tieng-on", "moi-truong", "giao-hang", "thoi-trang", "showbiz", "the-thao",
 	"gia-dinh",
+}
+
+// MaxCategoryRunes bounds a topic value, so a long string cannot be sent as one.
+const MaxCategoryRunes = 60
+
+// isTopicValue reports whether c is shaped like a topic value: lowercase
+// letters, digits and "-", as topic.Slug writes them.
+func isTopicValue(c string) bool {
+	if c == "" || len(c) > MaxCategoryRunes {
+		return false
+	}
+	for _, r := range c {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+			return false
+		}
+	}
+	return true
 }
 
 // Time ranges and sort orders accepted by the list endpoint.
@@ -59,7 +75,12 @@ func ParseQuery(v url.Values) Query {
 	if r := []rune(q.Q); len(r) > MaxQueryRunes {
 		q.Q = strings.TrimSpace(string(r[:MaxQueryRunes]))
 	}
-	if c := v.Get("category"); c == CategoryAll || slices.Contains(Categories, c) {
+	/*
+	 * Any value shaped like a topic is taken, not only the built-in ones: editors can add topics of their own
+	 * (internal/topic), and this parser has no database to ask. A value naming no topic simply matches no post,
+	 * which is what an unknown category did before as well.
+	 */
+	if c := v.Get("category"); c == CategoryAll || isTopicValue(c) {
 		q.Category = c
 	}
 	if r := v.Get("range"); r == RangeToday || r == Range7d || r == Range30d || r == RangeAll {

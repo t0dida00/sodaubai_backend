@@ -137,6 +137,13 @@ type BotAccount struct {
 	UpdatedAt       time.Time
 }
 
+type CustomTopic struct {
+	Value     string
+	Label     string
+	CreatedAt time.Time
+	CreatedBy string
+}
+
 type Editor struct {
 	ID           int64
 	Email        string

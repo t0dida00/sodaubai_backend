@@ -24,7 +24,11 @@ import (
 // Create stores a post typed in by an editor as a draft and returns it. The
 // pasted text is the post's content, published as is like a crawled post.
 func (s *Service) Create(ctx context.Context, editor auth.Editor, in NewPost) (Post, error) {
-	if err := normalizeNewPost(&in, time.Now()); err != nil {
+	allowed, err := s.allowedTopics(ctx)
+	if err != nil {
+		return Post{}, err
+	}
+	if err := normalizeNewPost(&in, time.Now(), allowed); err != nil {
 		return Post{}, err
 	}
 	id, err := newManualID()
@@ -66,7 +70,9 @@ func (s *Service) Create(ctx context.Context, editor auth.Editor, in NewPost) (P
 	return created, err
 }
 
-func normalizeNewPost(in *NewPost, now time.Time) error {
+// normalizeNewPost checks a manual post. allowed is every topic value a post
+// may carry: the built-in ones and the ones editors have added.
+func normalizeNewPost(in *NewPost, now time.Time, allowed []string) error {
 	in.GroupID = strings.TrimSpace(in.GroupID)
 	in.URL = strings.TrimSpace(in.URL)
 	in.Content = strings.TrimSpace(in.Content)
@@ -111,7 +117,7 @@ func normalizeNewPost(in *NewPost, now time.Time) error {
 	}
 	categories := []string{}
 	for _, c := range in.Categories {
-		if !slices.Contains(post.Categories, c) {
+		if !slices.Contains(allowed, c) {
 			return invalid("Unknown topic: %s", c)
 		}
 		if !slices.Contains(categories, c) {

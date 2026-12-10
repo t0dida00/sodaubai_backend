@@ -63,6 +63,7 @@ internal/
 ├─ auth/         # editors, password login, sessions, login rate limit, Require middleware
 ├─ review/       # posts by state with filters, manual drafts, edit, state changes, news links, audit log, purge of rejected and revoked posts
 ├─ dashboard/    # numbers, alerts, charts, review queue
+├─ topic/       # topics editors added on top of post.Categories: GET /admin/topics, POST /admin/topics {label} → slug
 ├─ channel/      # tracked groups ("kênh nguồn"): list/add/edit/pause, crawl state, CSV import (import.go: all or nothing, bot by name)
 ├─ newssource/   # news sites ("kênh báo chí"), CSV import (import.go: all or nothing)
 ├─ bot/          # crawler accounts: label + secret name only; CSV export and import (csv.go: all or nothing, imported accounts paused)
@@ -182,6 +183,7 @@ A media item has two addresses: `src` (the source's own, used first by the pages
 
 ## Conventions
 
+- **Topics are open** (decided 2026-12-10): `post.Categories` holds the 25 built-in topics, and editors can add more from the review screen or the manual post form (`internal/topic`). `topic.Slug` makes the value by folding the Vietnamese label (`textmatch.Fold`) to lowercase, hyphenated ASCII; a label of at most `MaxLabelRunes` (40) characters. A label already in use — built-in or added — gives its existing topic back rather than a second one (`custom_topics` has a unique index on the folded label). Both review validators take the allowed list (`allowedTopics`: `custom_topics` + `post.Categories`), so a post can only carry topics that exist, and `post.ParseQuery` accepts **any slug-shaped** category (`isTopicValue`, at most 60 characters) so the public search works for a topic added after the build. Topic names stay **Vietnamese**, like the built-in ones.
 - **Language**: code comments, docs, logs and test messages in **English**. Messages returned to the UI (`{"error": …}`): **Vietnamese** on the public API (posts, meta, search log, media, the takedown form) and in the shared `httpx` messages (bad request, not found, rate limit, internal error); **English** on the admin API (`/admin/*`: login, review, channels, bots, news sites, settings, takedown handling, crawler buttons, monitor), in the crawler's stop reasons shown to editors, and in the Telegram notifications (decided 2026-12-08: the admin UI is in English; it translates the shared `httpx` messages itself). Admin terms: the `removed` state reads "Revoked", takedown requests "Revoke requests". Removal reasons and topic names stay Vietnamese.
 - Every route lives under `/api/v1` (`api.Prefix`), declared relative to it: `r.Handle(http.MethodGet, "/posts/{id}", h)`.
 - Responses go through `httpx.JSON` / `httpx.Error` / `httpx.Respond`. Expected failures are `httpx.Problem`s (`Invalid`, `NotFound`, `Conflict`) with a message for the user (Vietnamese or English as above); anything else is logged and answered `500` without internal details.

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -118,6 +119,10 @@ func run(logger *slog.Logger) error {
 	deps.TelegramWebhookSecret = cfg.TelegramWebhookSecret
 	if cfg.TelegramWebhookSecret != "" {
 		logger.Info("telegram review buttons enabled: POST /api/v1/telegram/<secret>")
+		// Tell Telegram where to post the presses. Without this the buttons look dead:
+		// they are drawn, but nothing ever reaches us. The address is the frontend's
+		// proxy route, since only the frontend is reachable from the internet.
+		go registerTelegramWebhook(ctx, deps, cfg, logger)
 	}
 
 	// Delete takedown requests 90 days after they were handled
@@ -189,4 +194,32 @@ func run(logger *slog.Logger) error {
 		logger.Warn("INTERNAL_TOKEN is not set: any client that reaches the API can call it, and rate limits count per connection address")
 	}
 	return server.Run(ctx, logger, cfg.Host, cfg.Port, cfg.ShutdownTimeout, api.NewHandler(deps))
+}
+
+// registerTelegramWebhook points the bot at our webhook on every start, so a
+// new token, secret or domain takes effect by itself. It needs the public
+// address (ADMIN_BASE_URL) and the bot's token from the settings, and only
+// logs what went wrong: the API must start either way.
+func registerTelegramWebhook(ctx context.Context, deps api.Deps, cfg config.Config, logger *slog.Logger) {
+	if cfg.AdminBaseURL == "" {
+		logger.Warn("telegram webhook not registered: ADMIN_BASE_URL is empty")
+		return
+	}
+	s, err := deps.Notify.Settings(ctx)
+	if err != nil {
+		logger.Error("telegram webhook: settings", "err", err)
+		return
+	}
+	if !s.Ready() {
+		logger.Warn("telegram webhook not registered: no bot token or chat id in the settings")
+		return
+	}
+	url := strings.TrimSuffix(cfg.AdminBaseURL, "/") + "/api/telegram/" + cfg.TelegramWebhookSecret
+	tg := notify.Telegram{Token: s.Token, ChatID: s.ChatID}
+	if err := tg.SetWebhook(ctx, url); err != nil {
+		logger.Error("telegram webhook: setWebhook", "err", err)
+		return
+	}
+	// The secret is part of the address, so log only the path it was set for
+	logger.Info("telegram webhook registered", "path", "/api/telegram/<secret>")
 }

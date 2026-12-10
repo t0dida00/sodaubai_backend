@@ -208,9 +208,28 @@ func getPost(ctx context.Context, q *sqlc.Queries, id string) (Post, error) {
 	}, nil
 }
 
+// allowedTopics is every topic value a post may carry: the ones built into the
+// code and the ones editors have added themselves.
+func (s *Service) allowedTopics(ctx context.Context) ([]string, error) {
+	rows, err := sqlc.New(s.pool).ListCustomTopics(ctx)
+	if err != nil {
+		return nil, err
+	}
+	allowed := make([]string, 0, len(post.Categories)+len(rows))
+	allowed = append(allowed, post.Categories...)
+	for _, r := range rows {
+		allowed = append(allowed, r.Value)
+	}
+	return allowed, nil
+}
+
 // Update replaces the editable content of a post.
 func (s *Service) Update(ctx context.Context, editor auth.Editor, id string, u Update) (Post, error) {
-	if err := normalizeUpdate(&u); err != nil {
+	allowed, err := s.allowedTopics(ctx)
+	if err != nil {
+		return Post{}, err
+	}
+	if err := normalizeUpdate(&u, allowed); err != nil {
 		return Post{}, err
 	}
 	return s.inTx(ctx, editor, id, func(q *sqlc.Queries, before Post, groupName string) (string, any, error) {

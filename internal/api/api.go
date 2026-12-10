@@ -32,6 +32,7 @@ import (
 	"dramadar-backend/internal/setting"
 	"dramadar-backend/internal/takedown"
 	"dramadar-backend/internal/tgreview"
+	"dramadar-backend/internal/topic"
 )
 
 // Prefix is the versioned base path shared by every route.
@@ -51,6 +52,7 @@ type Deps struct {
 	Review     *review.Service
 	Channels   *channel.Service
 	News       *newssource.Service
+	Topics     *topic.Service
 	Bots       *bot.Service
 	Automation *automation.Service
 	Settings   *setting.Service
@@ -105,6 +107,7 @@ func NewDeps(pool *pgxpool.Pool, logger *slog.Logger, now func() time.Time) Deps
 		Review:     review.NewService(pool),
 		Channels:   channel.NewService(pool),
 		News:       newssource.NewService(pool),
+		Topics:     topic.NewService(pool),
 		Bots:       bot.NewService(pool),
 		Automation: automation.NewService(pool, settings, now),
 		Settings:   settings,
@@ -147,6 +150,7 @@ func NewHandler(d Deps) http.Handler {
 	review.Register(r, d.Review, d.Auth, d.Logger)
 	channel.Register(r, d.Channels, d.Auth, d.Logger)
 	newssource.Register(r, d.News, d.Auth, d.Logger)
+	topic.Register(r, d.Topics, d.Auth, d.Logger)
 	bot.Register(r, d.Bots, d.Auth, d.Logger)
 	automation.Register(r, d.Automation, d.Auth, d.Logger)
 	crawler.Register(r, d.Crawler, d.Auth, d.Logger)

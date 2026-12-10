@@ -127,3 +127,30 @@ func TestSplitCutsBetweenLines(t *testing.T) {
 		t.Errorf("split = %q", got)
 	}
 }
+
+// A button press only reaches us if Telegram has been told where to post it.
+func TestSetWebhookTellsTelegramTheAddress(t *testing.T) {
+	var path string
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		_ = json.NewDecoder(r.Body).Decode(&got)
+	}))
+	defer srv.Close()
+
+	tg := Telegram{Token: "123:abc", ChatID: "-100", URL: srv.URL}
+	if err := tg.SetWebhook(context.Background(), "https://site.vn/api/telegram/s3cr3t"); err != nil {
+		t.Fatal(err)
+	}
+	if path != "/bot123:abc/setWebhook" {
+		t.Fatalf("path = %q", path)
+	}
+	if got["url"] != "https://site.vn/api/telegram/s3cr3t" {
+		t.Fatalf("url = %v", got["url"])
+	}
+	// Only the presses: we do not want every message in the chat
+	allowed, _ := got["allowed_updates"].([]any)
+	if len(allowed) != 1 || allowed[0] != "callback_query" {
+		t.Fatalf("allowed_updates = %v", got["allowed_updates"])
+	}
+}
