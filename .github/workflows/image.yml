@@ -44,6 +44,19 @@ jobs:
         run: |
           if [ -z "$HOOK" ] || [ -z "$TOKEN" ]; then echo "No Coolify secrets: skipped"; exit 0; fi
           path="/${HOOK#*://*/}"; path="${path%%\?*}"
-          code=$(curl -sS --max-time 60 -X POST -H "Authorization: Bearer $TOKEN" -H "Accept: application/json" -o answer.txt -w '%{http_code}' "$HOOK")
-          echo "POST $path -> HTTP $code"
-          if [ "$code" -lt 200 ] || [ "$code" -ge 300 ]; then head -c 500 answer.txt; echo; exit 1; fi
+          # Coolify answers only once it is free: while it is deploying something else the request
+          # hangs, so a timeout means "busy", not "failed" (it still queues the redeploy and pulls
+          # the image we just pushed). Try a few times, then leave the run green and say so.
+          for attempt in 1 2 3; do
+            code=$(curl -sS --max-time 45 -X POST -H "Authorization: Bearer $TOKEN" -H "Accept: application/json" -o answer.txt -w '%{http_code}' "$HOOK") && rc=0 || rc=$?
+            if [ "$rc" -eq 0 ]; then
+              echo "POST $path -> HTTP $code"
+              # 2xx: queued. Anything else is Coolify refusing, which is a real failure.
+              if [ "$code" -ge 200 ] && [ "$code" -lt 300 ]; then exit 0; fi
+              head -c 500 answer.txt; echo; exit 1
+            fi
+            echo "POST $path -> no answer (curl $rc), attempt $attempt of 3"
+            if [ "$attempt" -lt 3 ]; then sleep 20; fi
+          done
+          echo "::warning::Coolify did not answer in time; it is most likely busy deploying."
+          echo "The image is on the registry, so the redeploy picks it up. Check Coolify if it does not."
