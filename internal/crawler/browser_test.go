@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -51,5 +52,44 @@ func TestChromeFetch(t *testing.T) {
 	}
 	if page.State != PageLoggedOut {
 		t.Errorf("state on a login page = %v, want PageLoggedOut", page.State)
+	}
+}
+
+// A crawl that runs out of time is cancelled, which kills Chrome before it can
+// clean up. The lock it leaves must not stop the next crawl of that account:
+// Chrome would wait for a browser that is no longer running.
+func TestAStaleProfileLockIsCleared(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range singletonLocks {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("stale"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	clearSingletonLocks(dir)
+
+	for _, name := range singletonLocks {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Errorf("%s is still there, so the next crawl would wait for a dead browser", name)
+		}
+	}
+}
+
+// The profile itself must survive: it holds the logged-in session.
+func TestClearingLocksKeepsTheSession(t *testing.T) {
+	dir := t.TempDir()
+	session := filepath.Join(dir, "Default")
+	if err := os.MkdirAll(session, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cookies := filepath.Join(session, "Cookies")
+	if err := os.WriteFile(cookies, []byte("session"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	clearSingletonLocks(dir)
+
+	if _, err := os.Stat(cookies); err != nil {
+		t.Errorf("the session was removed: %v", err)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -72,6 +73,7 @@ func (c Chrome) start(ctx context.Context, profileDir string, headed bool) (cont
 	if err := os.MkdirAll(profileDir, 0o700); err != nil {
 		return nil, nil, fmt.Errorf("create profile directory: %w", err)
 	}
+	clearSingletonLocks(profileDir)
 	opts := append([]chromedp.ExecAllocatorOption{}, chromedp.DefaultExecAllocatorOptions[:]...)
 	opts = append(opts, chromedp.UserDataDir(profileDir), chromedp.WindowSize(1280, 900))
 	if headed {
@@ -94,6 +96,26 @@ func (c Chrome) start(ctx context.Context, profileDir string, headed bool) (cont
 		cancelAlloc()
 	}
 	return tabCtx, cancel, nil
+}
+
+// singletonLocks are the files Chrome writes to claim a profile. They name the
+// process holding it; Chrome removes them when it exits normally.
+var singletonLocks = []string{"SingletonLock", "SingletonCookie", "SingletonSocket"}
+
+// clearSingletonLocks removes the claim a previous Chrome left on the profile.
+//
+// A crawl that runs out of time is cancelled, which kills Chrome before it can
+// clean up. The next crawl with the same account then finds the lock, believes
+// another Chrome is using the profile and waits for it — until that crawl times
+// out too and leaves the lock behind again. One killed browser would otherwise
+// stop that account for good, while the other accounts keep working.
+//
+// Only one crawl uses a profile at a time (the pass holds the browser lock per
+// bot), so a lock found here is always stale.
+func clearSingletonLocks(profileDir string) {
+	for _, name := range singletonLocks {
+		_ = os.Remove(filepath.Join(profileDir, name))
+	}
 }
 
 // Fetch opens the group, scrolls its feed and returns the JSON it loaded.
