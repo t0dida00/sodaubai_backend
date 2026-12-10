@@ -73,9 +73,16 @@ type Service struct {
 	Notify *notify.Service
 	// Report hears the outcome of every crawl (e.g. to tell the editors); nil hears nothing.
 	Report func(Report)
-	// busy is held while a browser is open: one at a time, since a profile
-	// cannot be opened twice and the pace must stay that of one reader.
-	busy sync.Mutex
+	// busy guards the browser windows. A crawl pass takes it for writing: it
+	// must be the only thing driving a browser, both because a profile cannot
+	// be opened twice and because the pace must stay that of one reader. A
+	// login takes it for reading, so several people can log different accounts
+	// in at once while no crawl runs; `open` then keeps one window per profile
+	// and at most MaxLoginWindows of them.
+	busy sync.RWMutex
+	// open holds the profile directory of every login window on screen.
+	open   map[string]bool
+	openMu sync.Mutex
 }
 
 // NewService creates a Service. profiles is the directory holding one browser
@@ -83,7 +90,7 @@ type Service struct {
 func NewService(pool *pgxpool.Pool, browser Browser, logger *slog.Logger, profiles, workerID string) *Service {
 	return &Service{
 		pool: pool, browser: browser, logger: logger, profiles: profiles, workerID: workerID,
-		now: time.Now, pause: sleep, wake: make(chan struct{}, 1),
+		now: time.Now, pause: sleep, wake: make(chan struct{}, 1), open: map[string]bool{},
 	}
 }
 
@@ -132,6 +139,7 @@ func ProfileDir(profiles, secretRef string) (string, error) {
 // in the settings.
 func (s *Service) RunOnce(ctx context.Context, groupID *string) (Result, error) {
 	var res Result
+	// A pass must be alone: no login window may be open while it drives a browser.
 	s.busy.Lock()
 	defer s.busy.Unlock()
 	settings, err := setting.NewService(s.pool).Get(ctx)

@@ -19,10 +19,18 @@ import (
 // LoginWait is how long the login window waits for the person.
 const LoginWait = 5 * time.Minute
 
+// MaxLoginWindows is how many login windows may stand open at once. Several
+// accounts can be logged in side by side; the cap is there because each headed
+// Chrome costs a few hundred megabytes of the crawler machine's memory and they
+// all share the one screen.
+const MaxLoginWindows = 10
+
 // Messages of the admin's "crawl now" and "log in" buttons (shown to editors).
 const (
 	msgDisabled     = "This server does not run the crawler. Set CRAWLER_ENABLED on a machine with Chrome and try again."
-	msgBusy         = "The crawler is busy, try again in a few minutes"
+	msgBusy         = "A crawl is running, try again in a few minutes"
+	msgLoginOpen    = "This account already has a login window open on the crawler machine"
+	msgTooManyLogin = "Too many login windows are open. Finish one of them first."
 	msgPaused       = "The crawler is turned off in Settings"
 	msgNoTarget     = "This channel cannot be crawled: it is paused or has no bot assigned"
 	msgBotInactive  = "The bot account \"%s\" is not active"
@@ -106,10 +114,11 @@ func (s *Service) RequestCrawlAll(ctx context.Context) (int, error) {
 // account in, and waits until they are done. Nothing they type passes through
 // here: the session stays in the account's browser profile.
 func (s *Service) LoginBot(ctx context.Context, botID int64) error {
-	if !s.busy.TryLock() {
+	// The read side: other logins may run alongside, a crawl pass may not.
+	if !s.busy.TryRLock() {
 		return httpx.Conflict(msgBusy)
 	}
-	defer s.busy.Unlock()
+	defer s.busy.RUnlock()
 
 	bot, err := sqlc.New(s.pool).GetBot(ctx, botID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -122,6 +131,12 @@ func (s *Service) LoginBot(ctx context.Context, botID int64) error {
 	if err != nil {
 		return httpx.Invalid("Invalid secret name")
 	}
+	// One window per profile, and only so many at once.
+	if err := s.claimWindow(dir); err != nil {
+		return err
+	}
+	defer s.releaseWindow(dir)
+
 	err = s.browser.Login(ctx, dir, LoginWait)
 	switch {
 	case errors.Is(err, ErrLoginNotFinished):
@@ -132,6 +147,28 @@ func (s *Service) LoginBot(ctx context.Context, botID int64) error {
 	}
 	s.logger.Info("account logged in", "bot", bot.Label)
 	return nil
+}
+
+// claimWindow books a login window for one profile: a profile cannot be opened
+// twice, and no more than MaxLoginWindows may stand open together.
+func (s *Service) claimWindow(dir string) error {
+	s.openMu.Lock()
+	defer s.openMu.Unlock()
+	if s.open[dir] {
+		return httpx.Conflict(msgLoginOpen)
+	}
+	if len(s.open) >= MaxLoginWindows {
+		return httpx.Conflict(msgTooManyLogin)
+	}
+	s.open[dir] = true
+	return nil
+}
+
+// releaseWindow gives the profile's window back once the login is over.
+func (s *Service) releaseWindow(dir string) {
+	s.openMu.Lock()
+	defer s.openMu.Unlock()
+	delete(s.open, dir)
 }
 
 // Register mounts the admin's crawler buttons (editors only):

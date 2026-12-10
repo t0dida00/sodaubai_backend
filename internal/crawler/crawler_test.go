@@ -320,13 +320,101 @@ func TestLoginBotFromTheAdmin(t *testing.T) {
 		t.Errorf("window closed: %d %q", status, msg)
 	}
 
-	// One browser at a time.
+	// A crawl pass holds the browser alone: no login window may open beside it.
 	svc.busy.Lock()
 	if status, msg := problem(t, svc.LoginBot(ctx, 2)); status != 409 || msg != msgBusy {
 		t.Errorf("busy: %d %q", status, msg)
 	}
 	svc.busy.Unlock()
 }
+
+// Several accounts can be logged in side by side, but one profile is never
+// opened twice and no more than MaxLoginWindows stand open together.
+func TestSeveralAccountsLogInAtOnce(t *testing.T) {
+	pool, ctx := setup(t)
+	// The window stays open until the test lets it go, so logins overlap.
+	release := make(chan struct{})
+	fetch := &blockingFetcher{started: make(chan string, MaxLoginWindows+2), release: release}
+	svc := newService(pool, fetch)
+
+	// Two accounts at the same time: both windows open.
+	done := make(chan error, 2)
+	go func() { done <- svc.LoginBot(ctx, 1) }()
+	<-fetch.started
+	go func() { done <- svc.LoginBot(ctx, 2) }()
+	<-fetch.started
+
+	// The same account again, while its window is open, is refused.
+	if status, msg := problem(t, svc.LoginBot(ctx, 2)); status != 409 || msg != msgLoginOpen {
+		t.Errorf("the same account twice: %d %q", status, msg)
+	}
+
+	// A crawl pass cannot start while a login window is open.
+	if svc.busy.TryLock() {
+		svc.busy.Unlock()
+		t.Error("a crawl pass started while a login window was open")
+	}
+
+	close(release)
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Errorf("login: %v", err)
+		}
+	}
+
+	// Once both windows are gone, a pass can run again.
+	if !svc.busy.TryLock() {
+		t.Error("the crawler stayed blocked after the login windows closed")
+	}
+	svc.busy.Unlock()
+}
+
+// The cap: once MaxLoginWindows are open, the next account is turned away.
+func TestLoginWindowsAreCapped(t *testing.T) {
+	pool, ctx := setup(t)
+	release := make(chan struct{})
+	fetch := &blockingFetcher{started: make(chan string, MaxLoginWindows+2), release: release}
+	svc := newService(pool, fetch)
+
+	// Fill every window with a profile of its own, standing in for that many accounts.
+	for i := range MaxLoginWindows {
+		dir := fmt.Sprintf("/profiles/fb/filler-%d", i)
+		if err := svc.claimWindow(dir); err != nil {
+			t.Fatalf("filling window %d: %v", i, err)
+		}
+	}
+	if status, msg := problem(t, svc.LoginBot(ctx, 1)); status != 409 || msg != msgTooManyLogin {
+		t.Errorf("over the cap: %d %q", status, msg)
+	}
+
+	// Freeing one lets the next account in.
+	svc.releaseWindow("/profiles/fb/filler-0")
+	go func() { _ = svc.LoginBot(ctx, 1) }()
+	select {
+	case <-fetch.started:
+	case <-time.After(2 * time.Second):
+		t.Error("the freed window was not taken")
+	}
+	close(release)
+}
+
+// blockingFetcher holds each login window open until release is closed, so a
+// test can have several of them on screen at the same time.
+type blockingFetcher struct {
+	started chan string
+	release chan struct{}
+}
+
+func (f *blockingFetcher) Login(ctx context.Context, profileDir string, _ time.Duration) error {
+	f.started <- profileDir
+	select {
+	case <-f.release:
+	case <-ctx.Done():
+	}
+	return nil
+}
+
+func (f *blockingFetcher) Fetch(context.Context, string, string) (Page, error) { return Page{}, nil }
 
 // A channel never crawled before reads the same window as any other: the last
 // three hours, not its whole feed.

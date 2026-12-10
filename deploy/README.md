@@ -62,6 +62,8 @@ Coolify replaces Caddy and the commands above with its own proxy and web UI. Use
 1. On your own machine: `ssh -N -L 6080:127.0.0.1:6080 root@<server>` (keep it open) and open `http://localhost:6080/vnc.html` → Connect.
 2. In the admin, Bot accounts → "Log in" on the account. Facebook opens on that screen; log in there within 5 minutes. The window closes by itself once the account is in.
 
+Several accounts can be logged in together: press "Log in" on each row and their windows open side by side on the same screen, up to ten (`crawler.MaxLoginWindows`). They share that one screen, so move the front window aside to reach the one behind it. No login can start while a crawl pass is running, and no pass starts while a window is open: the admin then answers that a crawl is running, and the pass waits until the last window has closed.
+
 Port 6080 has no password of its own and shows a logged-in browser: never give it a domain or publish it beyond `127.0.0.1`. A server's address is more likely to be checkpointed by Facebook than a home connection; when that happens the crawler stops and the account shows it, and a person has to log in again. It never works around a checkpoint.
 
 A redeploy pulls the newest images. `backup.sh` does not apply here: it expects the stack of `compose.yml`.
