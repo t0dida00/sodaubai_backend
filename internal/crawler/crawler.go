@@ -88,10 +88,13 @@ type Service struct {
 	// channelTimeout and lockWait are ChannelTimeout and LockWait; tests
 	// shorten them so they do not wait out the real limits.
 	channelTimeout, lockWait time.Duration
-	// running cancels the crawl of a channel the admin's "Cancel" button stops.
-	// One entry per channel being read right now, removed when it finishes.
-	running   map[string]context.CancelFunc
-	runningMu sync.Mutex
+	// running cancels the crawl of a channel the admin's "Cancel all" button
+	// stops. One entry per channel being read right now, removed when it finishes.
+	running map[string]context.CancelFunc
+	// cancelPass ends the pass itself, so "Cancel all" also cuts short the gap
+	// it waits between two channels and lets go of the browser at once.
+	cancelPass context.CancelFunc
+	runningMu  sync.Mutex
 }
 
 // NewService creates a Service. profiles is the directory holding one browser
@@ -159,6 +162,20 @@ func (s *Service) RunOnce(ctx context.Context, groupID *string) (Result, error) 
 		return res, nil
 	}
 	defer s.busy.Unlock()
+	// "Cancel all" ends the whole pass: stopping only the channels being read would leave
+	// the pass waiting out its 2-5 minute gap before the next one, holding the browser all
+	// the while, so a login would still be refused with "A crawl is running".
+	outer := ctx
+	ctx, endPass := context.WithCancel(ctx)
+	defer endPass()
+	s.runningMu.Lock()
+	s.cancelPass = endPass
+	s.runningMu.Unlock()
+	defer func() {
+		s.runningMu.Lock()
+		s.cancelPass = nil
+		s.runningMu.Unlock()
+	}()
 	settings, err := setting.NewService(s.pool).Get(ctx)
 	if err != nil {
 		return res, err
@@ -244,7 +261,12 @@ func (s *Service) RunOnce(ctx context.Context, groupID *string) (Result, error) 
 	if passErr != nil {
 		return res, passErr
 	}
-	return res, ctx.Err()
+	// A pass an editor cancelled ("Cancel all") ended as asked, so it is not an error.
+	// A pass the caller cancelled (shutdown) still reports it, through the outer context.
+	if outer.Err() != nil {
+		return res, outer.Err()
+	}
+	return res, nil
 }
 
 // runWithTimeout crawls one channel under ChannelTimeout. The deadline covers

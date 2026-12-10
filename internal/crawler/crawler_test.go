@@ -669,6 +669,53 @@ func TestCancelAllClearsAQueuedCrawl(t *testing.T) {
 	}
 }
 
+// The browser is free as soon as the crawls are cancelled: the pass must not
+// sit out its gap before the next channel, or a login goes on being refused
+// with "A crawl is running" for minutes after the button was pressed.
+func TestCancelAllFreesTheBrowserAtOnce(t *testing.T) {
+	pool, ctx := setup(t)
+	svc := newService(pool, &hangingFetcher{})
+	svc.channelTimeout = 30 * time.Second
+	// The real gap between two channels, so the test fails if the pass waits it out.
+	svc.pause = sleep
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if _, err := svc.RunOnce(ctx, nil); err != nil {
+			t.Error(err)
+		}
+	}()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		svc.runningMu.Lock()
+		n := len(svc.running)
+		svc.runningMu.Unlock()
+		if n > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no crawl registered itself as running")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := svc.CancelAll(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the pass kept the browser after every crawl was cancelled")
+	}
+	// A login would be accepted now: the pass has let go of the browser.
+	if !svc.busy.TryLock() {
+		t.Fatal("the browser is still held, so logging a bot in would be refused")
+	}
+	svc.busy.Unlock()
+}
+
 // With nothing queued or running, "Cancel all" stops nothing and says so.
 func TestCancelAllStopsNothingWhenIdle(t *testing.T) {
 	pool, ctx := setup(t)

@@ -97,13 +97,19 @@ func (s *Service) CancelAll(ctx context.Context) (int, error) {
 	for id, cancel := range s.running {
 		running[id] = cancel
 	}
+	endPass := s.cancelPass
 	s.runningMu.Unlock()
 	for id, cancel := range running {
 		cancel()
 		stopped[id] = true
 	}
+	// End the pass too, or it waits out its gap before the next channel while still holding
+	// the browser, and a login would go on being refused for minutes after the button was pressed.
+	if endPass != nil {
+		endPass()
+	}
 
-	s.logger.InfoContext(ctx, "all crawls cancelled", "queued", len(queued), "running", len(running))
+	s.logger.InfoContext(ctx, "all crawls cancelled", "queued", len(queued), "running", len(running), "pass", endPass != nil)
 	return len(stopped), nil
 }
 
