@@ -64,9 +64,14 @@ func IsThreadsURL(raw string) bool {
 
 // facebookHosts are the addresses of Facebook, for naming the platform of a
 // suggested link.
+// fb.watch is Facebook's own short link; naming it here keeps this list the
+// same as the admin's SOURCE_PLATFORMS, which decides whether the editor is
+// asked for a bot account. A host named on one side and not the other left a
+// dead end: the admin asked for an account, then the backend refused the link.
 var facebookHosts = map[string]bool{
 	"facebook.com": true, "www.facebook.com": true,
 	"m.facebook.com": true, "web.facebook.com": true, "fb.com": true, "www.fb.com": true,
+	"fb.watch": true, "www.fb.watch": true,
 }
 
 // PlatformOf names the platform a link belongs to ("facebook", "threads"), or

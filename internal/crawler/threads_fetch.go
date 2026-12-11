@@ -33,8 +33,11 @@ const ThreadsWait = 2 * time.Minute
 // Messages of the Threads link reader (shown to editors, in English like the
 // rest of the admin).
 const (
-	msgThreadsNotALink  = "This is not the address of a single Threads post"
-	msgUnknownPlatform  = "This link is on a site the crawler cannot read. Only %s can be checked."
+	msgThreadsNotALink = "This is not the address of a single Threads post"
+	msgUnknownPlatform = "This link is on a site the crawler cannot read. Only %s can be checked."
+	// Every platform can be turned off in the settings, which is a way of
+	// refusing every check. Saying "Only  can be checked" there reads as a bug.
+	msgNoPlatforms      = "No platform can be checked: turn one on under Settings"
 	msgPlatformOff      = "Links from %s are turned off in Settings"
 	msgThreadsNoAccount = "No active bot account can open Threads. Add one under Bot accounts."
 	msgThreadsFailed    = "Could not open the post on the crawler machine. See the server log for the reason."
@@ -61,6 +64,9 @@ func (s *Service) CheckReadable(ctx context.Context, rawURL string) error {
 	allowed, err := s.allowedPlatforms(ctx)
 	if err != nil {
 		return err
+	}
+	if len(allowed) == 0 {
+		return httpx.Invalid(msgNoPlatforms)
 	}
 	platform := PlatformOf(rawURL)
 	if platform == "" {

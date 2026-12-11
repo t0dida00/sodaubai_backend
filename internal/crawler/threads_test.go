@@ -401,3 +401,17 @@ func TestReadThreadsPostObeysTheSettings(t *testing.T) {
 		t.Errorf("the browser was opened for %v", fetch.calls)
 	}
 }
+
+// The admin names a host Facebook (SOURCE_PLATFORMS) to decide whether to ask
+// the editor for a bot account, so a host named there and not here left a dead
+// end: the admin asked for an account, then this refused the link outright.
+func TestPlatformOfNamesEveryFacebookHostTheAdminDoes(t *testing.T) {
+	for _, host := range []string{
+		"facebook.com", "www.facebook.com", "m.facebook.com", "web.facebook.com",
+		"fb.com", "www.fb.com", "fb.watch",
+	} {
+		if got := PlatformOf("https://" + host + "/some/post"); got != "facebook" {
+			t.Errorf("PlatformOf(%q) = %q, want facebook", host, got)
+		}
+	}
+}
