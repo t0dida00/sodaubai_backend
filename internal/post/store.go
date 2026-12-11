@@ -34,7 +34,7 @@ func (s *PGStore) ListPublished(ctx context.Context, f Filter) ([]Post, error) {
 	}
 	posts := make([]Post, len(rows))
 	for i, r := range rows {
-		posts[i] = newPost(r.ID, r.PostedAt, r.SubjectName, r.SubjectKind, r.Location, r.Summary,
+		posts[i] = newPost(r.ID, r.PostedAt, r.PublishedAt, r.SubjectName, r.SubjectKind, r.Location, r.Summary,
 			r.Tags, r.Categories, r.VerifyStatus, r.GroupName, r.SourceUrl, r.GroupLogo)
 	}
 	return posts, nil
@@ -79,7 +79,7 @@ func (s *PGStore) GetPublished(ctx context.Context, id string) (Detail, error) {
 	}
 
 	return Detail{
-		Post: newPost(r.ID, r.PostedAt, r.SubjectName, r.SubjectKind, r.Location, r.Summary,
+		Post: newPost(r.ID, r.PostedAt, r.PublishedAt, r.SubjectName, r.SubjectKind, r.Location, r.Summary,
 			r.Tags, r.Categories, r.VerifyStatus, r.GroupName, r.SourceUrl, r.GroupLogo),
 		Content:   r.Content,
 		Author:    r.Author,
@@ -106,25 +106,26 @@ func (s *PGStore) ListRelated(ctx context.Context, id string, tags []string, lim
 	}
 	posts := make([]Post, len(rows))
 	for i, r := range rows {
-		posts[i] = newPost(r.ID, r.PostedAt, r.SubjectName, r.SubjectKind, r.Location, r.Summary,
+		posts[i] = newPost(r.ID, r.PostedAt, r.PublishedAt, r.SubjectName, r.SubjectKind, r.Location, r.Summary,
 			r.Tags, r.Categories, r.VerifyStatus, r.GroupName, r.SourceUrl, r.GroupLogo)
 	}
 	return posts, nil
 }
 
 // newPost builds a Post from the columns shared by every post query.
-func newPost(id string, postedAt time.Time, subjectName, subjectKind *string, location, summary string,
+func newPost(id string, postedAt, publishedAt time.Time, subjectName, subjectKind *string, location, summary string,
 	tags, categories []string, status, group, url string, logo *string,
 ) Post {
 	p := Post{
-		ID:         id,
-		PostedAt:   InVietnam(postedAt),
-		Location:   location,
-		Summary:    summary,
-		Tags:       nonNil(tags),
-		Categories: nonNil(categories),
-		Status:     status,
-		Source:     Source{Group: group, URL: url, Logo: logo},
+		ID:          id,
+		PostedAt:    InVietnam(postedAt),
+		PublishedAt: InVietnam(publishedAt),
+		Location:    location,
+		Summary:     summary,
+		Tags:        nonNil(tags),
+		Categories:  nonNil(categories),
+		Status:      status,
+		Source:      Source{Group: group, URL: url, Logo: logo},
 	}
 	if subjectName != nil && subjectKind != nil {
 		p.Subject = &Subject{Name: *subjectName, Kind: *subjectKind}

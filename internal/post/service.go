@@ -83,8 +83,11 @@ func (s *Service) List(ctx context.Context, q Query) (ListResponse, error) {
 		}
 	}
 
+	// Sorted by when the post went up on the site, not by when it was written on the
+	// platform: a post an editor has just published belongs at the top even when the
+	// original is older (decided 2026-12-11).
 	if q.Sort != SortOldest {
-		slices.SortStableFunc(matched, func(a, b Post) int { return b.PostedAt.Compare(a.PostedAt) })
+		slices.SortStableFunc(matched, func(a, b Post) int { return b.PublishedAt.Compare(a.PublishedAt) })
 	}
 	if len(terms) > 1 {
 		phrase := textmatch.Phrase(terms)

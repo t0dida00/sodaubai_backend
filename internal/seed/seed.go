@@ -258,9 +258,15 @@ func insertPost(ctx context.Context, q *sqlc.Queries, groupIDs map[string]string
 	if p.Subject != nil {
 		subjectName, subjectKind = &p.Subject.Name, &p.Subject.Kind
 	}
+	// The moment the post went up, as the mock gives it: the public list sorts and
+	// filters by it, so seeding a different one would make the contract tests disagree
+	// with the mock they are captured from.
 	var publishedAt *time.Time
 	if p.State == "published" {
-		t := shift(p.Archive.FirstCrawledAt)
+		t := shift(p.PublishedAt)
+		if p.PublishedAt.IsZero() {
+			t = shift(p.Archive.FirstCrawledAt)
+		}
 		publishedAt = &t
 	}
 	if err := q.SeedPost(ctx, sqlc.SeedPostParams{

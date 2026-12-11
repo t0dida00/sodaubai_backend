@@ -58,9 +58,9 @@ func ids(posts []Post) []string {
 
 func TestListRanksExactPhraseFirst(t *testing.T) {
 	store := &fakeStore{posts: []Post{
-		{ID: "phrase-old", PostedAt: at("2026-12-01T10:00:00+07:00"), Summary: "Kẹt xe ở Cầu Giấy"},
-		{ID: "scattered-new", PostedAt: at("2026-12-03T10:00:00+07:00"), Summary: "Giấy phép ở Cầu Rồng"},
-		{ID: "phrase-new", PostedAt: at("2026-12-02T10:00:00+07:00"), Summary: "Quận Cầu Giấy mất điện"},
+		{ID: "phrase-old", PostedAt: at("2026-12-01T10:00:00+07:00"), PublishedAt: at("2026-12-01T10:00:00+07:00"), Summary: "Kẹt xe ở Cầu Giấy"},
+		{ID: "scattered-new", PostedAt: at("2026-12-03T10:00:00+07:00"), PublishedAt: at("2026-12-03T10:00:00+07:00"), Summary: "Giấy phép ở Cầu Rồng"},
+		{ID: "phrase-new", PostedAt: at("2026-12-02T10:00:00+07:00"), PublishedAt: at("2026-12-02T10:00:00+07:00"), Summary: "Quận Cầu Giấy mất điện"},
 	}}
 	svc := NewService(store, func() time.Time { return at("2026-12-06T22:00:00+07:00") })
 

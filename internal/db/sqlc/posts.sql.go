@@ -14,8 +14,8 @@ const countPublishedPosts = `-- name: CountPublishedPosts :one
 SELECT count(*)
 FROM posts p
 WHERE p.state = 'published'
-  AND ($1::timestamptz IS NULL OR p.posted_at >= $1)
-  AND ($2::timestamptz IS NULL OR p.posted_at < $2)
+  AND ($1::timestamptz IS NULL OR coalesce(p.published_at, p.posted_at) >= $1)
+  AND ($2::timestamptz IS NULL OR coalesce(p.published_at, p.posted_at) < $2)
 `
 
 type CountPublishedPostsParams struct {
@@ -23,7 +23,8 @@ type CountPublishedPostsParams struct {
 	PostedBefore *time.Time
 }
 
-// Number of published posts in a time range (before category/keywords).
+// Number of published posts in a time range (before category/keywords); the
+// range goes by when they went up, as ListPublishedPosts does.
 func (q *Queries) CountPublishedPosts(ctx context.Context, arg CountPublishedPostsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countPublishedPosts, arg.PostedFrom, arg.PostedBefore)
 	var count int64
@@ -32,7 +33,8 @@ func (q *Queries) CountPublishedPosts(ctx context.Context, arg CountPublishedPos
 }
 
 const getPublishedPost = `-- name: GetPublishedPost :one
-SELECT p.id, p.posted_at, p.subject_name, p.subject_kind, p.location, p.summary,
+SELECT p.id, p.posted_at, coalesce(p.published_at, p.posted_at) AS published_at,
+       p.subject_name, p.subject_kind, p.location, p.summary,
        p.tags, p.categories, p.verify_status,
        p.content, p.author, p.ai_summary,
        p.url AS source_url, p.external_id,
@@ -46,6 +48,7 @@ WHERE p.state = 'published' AND p.id = $1
 type GetPublishedPostRow struct {
 	ID             string
 	PostedAt       time.Time
+	PublishedAt    time.Time
 	SubjectName    *string
 	SubjectKind    *string
 	Location       string
@@ -73,6 +76,7 @@ func (q *Queries) GetPublishedPost(ctx context.Context, id string) (GetPublished
 	err := row.Scan(
 		&i.ID,
 		&i.PostedAt,
+		&i.PublishedAt,
 		&i.SubjectName,
 		&i.SubjectKind,
 		&i.Location,
@@ -98,9 +102,10 @@ const listPublishedPostIDs = `-- name: ListPublishedPostIDs :many
 SELECT id
 FROM posts
 WHERE state = 'published'
-ORDER BY posted_at DESC, seq
+ORDER BY coalesce(published_at, posted_at) DESC, seq
 `
 
+// Newest first by when they went up, as the public list is ordered.
 func (q *Queries) ListPublishedPostIDs(ctx context.Context) ([]string, error) {
 	rows, err := q.db.Query(ctx, listPublishedPostIDs)
 	if err != nil {
@@ -122,17 +127,18 @@ func (q *Queries) ListPublishedPostIDs(ctx context.Context) ([]string, error) {
 }
 
 const listPublishedPosts = `-- name: ListPublishedPosts :many
-SELECT p.id, p.posted_at, p.subject_name, p.subject_kind, p.location, p.summary,
+SELECT p.id, p.posted_at, coalesce(p.published_at, p.posted_at) AS published_at,
+       p.subject_name, p.subject_kind, p.location, p.summary,
        p.tags, p.categories, p.verify_status,
        p.url AS source_url, g.name AS group_name, g.logo AS group_logo
 FROM posts p
 JOIN tracked_groups g ON g.id = p.group_id
 WHERE p.state = 'published'
-  AND ($1::timestamptz IS NULL OR p.posted_at >= $1)
-  AND ($2::timestamptz IS NULL OR p.posted_at < $2)
+  AND ($1::timestamptz IS NULL OR coalesce(p.published_at, p.posted_at) >= $1)
+  AND ($2::timestamptz IS NULL OR coalesce(p.published_at, p.posted_at) < $2)
   AND ($3::text = 'all' OR $3::text = ANY (p.categories))
   AND p.search_folded LIKE ALL ($4::text[])
-ORDER BY p.posted_at, p.seq
+ORDER BY coalesce(p.published_at, p.posted_at), p.seq
 `
 
 type ListPublishedPostsParams struct {
@@ -145,6 +151,7 @@ type ListPublishedPostsParams struct {
 type ListPublishedPostsRow struct {
 	ID           string
 	PostedAt     time.Time
+	PublishedAt  time.Time
 	SubjectName  *string
 	SubjectKind  *string
 	Location     string
@@ -160,6 +167,12 @@ type ListPublishedPostsRow struct {
 // Candidates for the public list: time range and category filters plus a
 // folded-substring prefilter per keyword. The exact Vietnamese matching rules
 // (diacritics, whole word, phrase ranking) are applied in Go afterwards.
+//
+// The time range and the order both go by when the post went up on the site
+// (published_at), not by when it was written on the platform (decided
+// 2026-12-11): a post an editor has just published belongs at the top, and the
+// visitor's "7 ngày qua" must not hide what was published today because the
+// original is older. coalesce keeps posts published before the column existed.
 func (q *Queries) ListPublishedPosts(ctx context.Context, arg ListPublishedPostsParams) ([]ListPublishedPostsRow, error) {
 	rows, err := q.db.Query(ctx, listPublishedPosts,
 		arg.PostedFrom,
@@ -177,6 +190,7 @@ func (q *Queries) ListPublishedPosts(ctx context.Context, arg ListPublishedPosts
 		if err := rows.Scan(
 			&i.ID,
 			&i.PostedAt,
+			&i.PublishedAt,
 			&i.SubjectName,
 			&i.SubjectKind,
 			&i.Location,
@@ -199,14 +213,15 @@ func (q *Queries) ListPublishedPosts(ctx context.Context, arg ListPublishedPosts
 }
 
 const listRelatedPosts = `-- name: ListRelatedPosts :many
-SELECT p.id, p.posted_at, p.subject_name, p.subject_kind, p.location, p.summary,
+SELECT p.id, p.posted_at, coalesce(p.published_at, p.posted_at) AS published_at,
+       p.subject_name, p.subject_kind, p.location, p.summary,
        p.tags, p.categories, p.verify_status,
        p.url AS source_url, g.name AS group_name, g.logo AS group_logo
 FROM posts p
 JOIN tracked_groups g ON g.id = p.group_id
 WHERE p.state = 'published' AND p.id <> $1
 ORDER BY cardinality(ARRAY(SELECT unnest(p.tags) INTERSECT SELECT unnest($2::text[]))) DESC,
-         p.posted_at DESC, p.seq
+         coalesce(p.published_at, p.posted_at) DESC, p.seq
 LIMIT $3
 `
 
@@ -219,6 +234,7 @@ type ListRelatedPostsParams struct {
 type ListRelatedPostsRow struct {
 	ID           string
 	PostedAt     time.Time
+	PublishedAt  time.Time
 	SubjectName  *string
 	SubjectKind  *string
 	Location     string
@@ -245,6 +261,7 @@ func (q *Queries) ListRelatedPosts(ctx context.Context, arg ListRelatedPostsPara
 		if err := rows.Scan(
 			&i.ID,
 			&i.PostedAt,
+			&i.PublishedAt,
 			&i.SubjectName,
 			&i.SubjectKind,
 			&i.Location,

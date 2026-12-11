@@ -24,8 +24,13 @@ type Source struct {
 
 // Post is a published post as shown in lists.
 type Post struct {
-	ID       string    `json:"id"`
+	ID string `json:"id"`
+	// PostedAt is when the post was written on the platform.
 	PostedAt time.Time `json:"postedAt"`
+	// PublishedAt is when an editor published it here, which is what the public
+	// list sorts and filters by: a post published today belongs at the top even
+	// when the original is older (decided 2026-12-11).
+	PublishedAt time.Time `json:"publishedAt"`
 	// Subject is nil when the post is an incident not tied to a shop/brand.
 	Subject    *Subject `json:"subject"`
 	Location   string   `json:"location"`
