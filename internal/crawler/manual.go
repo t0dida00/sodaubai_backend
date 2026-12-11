@@ -154,6 +154,11 @@ func (s *Service) RequestCrawlAll(ctx context.Context) (int, error) {
 	return queued, nil
 }
 
+// CheckWait is how long a check of one account may take. Opening the platform
+// and reading the page takes about half a minute, well past the HTTP server's
+// WriteTimeout, so the route extends its own deadline to this.
+const CheckWait = 2 * time.Minute
+
 // CheckResult is what a check of one account found.
 type CheckResult struct {
 	// LoggedIn is true only when Facebook showed the account its own page.
@@ -201,6 +206,11 @@ func (s *Service) CheckBot(ctx context.Context, botID int64) (CheckResult, error
 		return CheckResult{}, err
 	}
 	defer s.releaseWindow(dir)
+
+	// A check must end by itself: the browser can hang exactly as it does during a crawl,
+	// and nothing else would stop it (a crawl has ChannelTimeout, this has no pass behind it).
+	ctx, cancel := context.WithTimeout(ctx, CheckWait)
+	defer cancel()
 
 	// Facebook's own home page: logged in it shows the feed, logged out the login form.
 	page, err := s.browser.Fetch(ctx, dir, "https://www.facebook.com/")
@@ -338,6 +348,12 @@ func Register(r *httpx.Router, svc *Service, authSvc *auth.Service, logger *slog
 		if err != nil {
 			httpx.Error(w, http.StatusNotFound, msgBotNotFound)
 			return
+		}
+		// Opening the platform and reading the page takes far longer than the server's
+		// 15s WriteTimeout, which would cut the connection and leave the admin saying
+		// "Cannot reach the data server" while the check was in fact still running.
+		if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(CheckWait)); err != nil {
+			logger.Warn("extend write deadline", "err", err)
 		}
 		res, err := svc.CheckBot(req.Context(), id)
 		if err != nil {

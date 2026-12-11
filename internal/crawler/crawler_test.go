@@ -840,6 +840,30 @@ func TestCheckBotReportsACheckpoint(t *testing.T) {
 	}
 }
 
+// A check must end by itself when the browser hangs: there is no pass behind
+// it, so nothing else would ever stop it.
+func TestCheckBotGivesUpOnAHungBrowser(t *testing.T) {
+	pool, ctx := setup(t)
+	svc := newService(pool, &hangingFetcher{})
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		// Its own deadline, shortened here so the test does not wait out CheckWait.
+		short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+		defer cancel()
+		if _, err := svc.CheckBot(short, 1); err == nil {
+			t.Error("a hung browser was reported as a successful check")
+		}
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the check never gave up on the hung browser")
+	}
+}
+
 // A check waits for a crawl like a login does: one browser at a time.
 func TestCheckBotIsRefusedWhileAPassRuns(t *testing.T) {
 	pool, ctx := setup(t)
