@@ -1,6 +1,13 @@
 package crawler
 
-import "testing"
+import (
+	"errors"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+
+	"dramadar-backend/internal/db/sqlc"
+)
 
 func TestParseFacebookPostURLReadsThePostsItCanOpen(t *testing.T) {
 	cases := []struct {
@@ -130,5 +137,32 @@ func TestExtractFacebookPostFallsBackToTheFullestPost(t *testing.T) {
 	}
 	if it.ExternalID != "1001" {
 		t.Errorf("ExternalID = %q, want the post with the most in it", it.ExternalID)
+	}
+}
+
+// The owner comes from a link anyone may suggest through the public form, and
+// it goes into an ILIKE pattern. Left unescaped, "%" is that pattern's own
+// wildcard: an owner of "%" matched the first tracked channel, so a suggested
+// post was filed under a real channel and took its name on the public site.
+func TestFindChannelByOwnerTreatsWildcardsAsText(t *testing.T) {
+	pool, ctx := setup(t)
+	q := sqlc.New(pool)
+
+	// A genuine owner still finds its channel
+	got, err := q.FindChannelByOwner(ctx, "a")
+	if err != nil {
+		t.Fatalf("FindChannelByOwner(%q): %v", "a", err)
+	}
+	if got != "nhom-a" {
+		t.Errorf("owner %q found channel %q, want nhom-a", "a", got)
+	}
+
+	// A pattern must match nothing: it is a name, not a search
+	for _, owner := range []string{"%", "_", "%a%", "nhom_a"} {
+		if got, err := q.FindChannelByOwner(ctx, owner); err == nil {
+			t.Errorf("owner %q matched channel %q, want no channel: it names none", owner, got)
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			t.Errorf("owner %q: %v", owner, err)
+		}
 	}
 }

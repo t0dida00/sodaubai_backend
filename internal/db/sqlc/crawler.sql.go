@@ -65,13 +65,18 @@ func (q *Queries) FillCrawledAuthor(ctx context.Context, arg FillCrawledAuthorPa
 
 const findChannelByOwner = `-- name: FindChannelByOwner :one
 SELECT id FROM tracked_groups
-WHERE platform = 'facebook' AND url <> '' AND url ILIKE '%/' || $1::text || '%'
+WHERE platform = 'facebook' AND url <> ''
+  AND url ILIKE '%/' || replace(replace(replace($1::text, '\', '\\'), '%', '\%'), '_', '\_') || '%'
 ORDER BY id
 LIMIT 1
 `
 
 // The tracked channel whose address names this group, page or profile, so a
 // checked link is filed under the channel it belongs to when there is one.
+//
+// The owner comes from a link anyone may suggest, so the "%" and "_" in it are
+// escaped: left as they are, they are ILIKE's own wildcards, and an owner of
+// "%" would match the first tracked channel and file the post under it.
 func (q *Queries) FindChannelByOwner(ctx context.Context, owner string) (string, error) {
 	row := q.db.QueryRow(ctx, findChannelByOwner, owner)
 	var id string

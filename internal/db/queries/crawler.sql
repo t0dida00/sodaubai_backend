@@ -129,8 +129,13 @@ ON CONFLICT DO NOTHING;
 -- name: FindChannelByOwner :one
 -- The tracked channel whose address names this group, page or profile, so a
 -- checked link is filed under the channel it belongs to when there is one.
+--
+-- The owner comes from a link anyone may suggest, so the "%" and "_" in it are
+-- escaped: left as they are, they are ILIKE's own wildcards, and an owner of
+-- "%" would match the first tracked channel and file the post under it.
 SELECT id FROM tracked_groups
-WHERE platform = 'facebook' AND url <> '' AND url ILIKE '%/' || sqlc.arg(owner)::text || '%'
+WHERE platform = 'facebook' AND url <> ''
+  AND url ILIKE '%/' || replace(replace(replace(sqlc.arg(owner)::text, '\', '\\'), '%', '\%'), '_', '\_') || '%'
 ORDER BY id
 LIMIT 1;
 
