@@ -42,7 +42,21 @@ type Settings struct {
 	TelegramChatID string `json:"telegramChatId"`
 	// SiteURL is the public address of the site, for the links in notifications, e.g. "https://dramadar.vn".
 	SiteURL string `json:"siteUrl"`
+	// CheckPlatforms are the platforms a suggested link may be read from with
+	// "Check" on a post request. A link on any other site is refused before a
+	// browser is opened, so an editor is told at once rather than waiting out a
+	// fetch that could never work. Only the platforms the crawler can actually
+	// read may be listed (Platforms).
+	CheckPlatforms []string `json:"checkPlatforms"`
 }
+
+// Platforms are the sites the crawler can read, which is what CheckPlatforms
+// may hold. Adding one here is not enough on its own: it also needs a reader
+// (crawler.ParseThreadsURL and the like).
+var Platforms = []string{"facebook", "threads"}
+
+// KnownPlatform reports whether p is one of Platforms.
+func KnownPlatform(p string) bool { return slices.Contains(Platforms, p) }
 
 // TokenKey is the settings row holding the Telegram bot token. It is not a
 // field of Settings: it is written on its own (SetTelegramToken) and never
@@ -58,6 +72,8 @@ func Defaults() Settings {
 		DefaultCrawlIntervalMinutes: 120,
 		SearchLogRetentionDays:      90,
 		TelegramEnabled:             true,
+		// Both platforms the crawler can read; an editor turns one off to refuse its links.
+		CheckPlatforms: slices.Clone(Platforms),
 	}
 }
 
@@ -94,6 +110,11 @@ func (s Settings) Validate() error {
 	}
 	if s.SiteURL != "" && !siteRe.MatchString(s.SiteURL) {
 		return httpx.Invalid("The site address must look like https://domain, with no path after it")
+	}
+	for _, p := range s.CheckPlatforms {
+		if !KnownPlatform(p) {
+			return httpx.Invalid("Unknown platform: %s", p)
+		}
 	}
 	return nil
 }

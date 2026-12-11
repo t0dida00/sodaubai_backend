@@ -161,13 +161,39 @@ const CheckWait = 2 * time.Minute
 
 // CheckResult is what a check of one account found.
 type CheckResult struct {
-	// LoggedIn is true only when Facebook showed the account its own page.
+	// LoggedIn is true only when every platform checked showed the account its
+	// own page.
 	LoggedIn bool `json:"loggedIn"`
 	// Status is the account's status after the check: unchanged while it is
-	// logged in, "error" or "checkpoint" when the platform refused it.
+	// logged in, "error" or "checkpoint" when a platform refused it.
 	Status string `json:"status"`
 	// Message says what was found, for the editor.
 	Message string `json:"message"`
+	// Platforms is what each platform answered, in the order checked.
+	Platforms []PlatformCheck `json:"platforms"`
+}
+
+// PlatformCheck is what one platform answered during a check.
+type PlatformCheck struct {
+	// Platform is the site checked ("facebook", "threads").
+	Platform string `json:"platform"`
+	// LoggedIn is true when it showed the account its own page.
+	LoggedIn bool `json:"loggedIn"`
+	// Message says what that platform answered, for the editor.
+	Message string `json:"message"`
+}
+
+// checkedPlatforms are the sites a check opens, in order. A profile holds a
+// separate session per site although both are Meta's, so an account can open
+// one and not the other: that is exactly what the check is for. A crawl uses
+// Facebook and "Check" on a post request uses either, so both are worth
+// knowing about before the next run fails.
+var checkedPlatforms = []struct {
+	name string
+	url  string
+}{
+	{"facebook", "https://www.facebook.com/"},
+	{"threads", "https://www.threads.com/"},
 }
 
 // CheckBot opens Facebook with the account's stored session and reports
@@ -212,31 +238,41 @@ func (s *Service) CheckBot(ctx context.Context, botID int64) (CheckResult, error
 	ctx, cancel := context.WithTimeout(ctx, CheckWait)
 	defer cancel()
 
-	// Facebook's own home page: logged in it shows the feed, logged out the login form.
-	page, err := s.browser.Fetch(ctx, dir, "https://www.facebook.com/")
-	if err != nil {
-		s.logger.ErrorContext(ctx, "check failed", "bot", bot.Label, "err", err)
-		return CheckResult{}, &httpx.Problem{Status: http.StatusBadGateway, Message: msgCheckFailed}
+	// Each platform's own home page: logged in it shows the feed, logged out the login form.
+	// Both are read with the one profile, in one browser run after another, because the crawler
+	// reads Facebook while "Check" on a post request reads Threads: either may be the refused one.
+	var checked []PlatformCheck
+	for _, p := range checkedPlatforms {
+		page, err := s.browser.Fetch(ctx, dir, p.url)
+		if err != nil {
+			s.logger.ErrorContext(ctx, "check failed", "bot", bot.Label, "platform", p.name, "err", err)
+			return CheckResult{}, &httpx.Problem{Status: http.StatusBadGateway, Message: msgCheckFailed}
+		}
+		switch page.State {
+		case PageCheckpoint:
+			// A refused account is stopped whichever platform refused it: the session is one.
+			return s.stopChecked(ctx, q, bot.ID, bot.Label, p.name, append(checked, PlatformCheck{
+				Platform: p.name, Message: msgCheckCheckpoint,
+			}), sqlc.BotStatusCheckpoint, msgCheckCheckpoint)
+		case PageLoggedOut:
+			return s.stopChecked(ctx, q, bot.ID, bot.Label, p.name, append(checked, PlatformCheck{
+				Platform: p.name, Message: msgCheckLoggedOut,
+			}), sqlc.BotStatusError, msgCheckLoggedOut)
+		}
+		checked = append(checked, PlatformCheck{Platform: p.name, LoggedIn: true, Message: msgCheckOK})
 	}
-
-	switch page.State {
-	case PageCheckpoint:
-		return s.stopChecked(ctx, q, bot.ID, bot.Label, sqlc.BotStatusCheckpoint, msgCheckCheckpoint)
-	case PageLoggedOut:
-		return s.stopChecked(ctx, q, bot.ID, bot.Label, sqlc.BotStatusError, msgCheckLoggedOut)
-	}
-	s.logger.InfoContext(ctx, "account checked: still logged in", "bot", bot.Label)
-	return CheckResult{LoggedIn: true, Status: string(bot.Status), Message: msgCheckOK}, nil
+	s.logger.InfoContext(ctx, "account checked: still logged in", "bot", bot.Label, "platforms", len(checked))
+	return CheckResult{LoggedIn: true, Status: string(bot.Status), Message: msgCheckOK, Platforms: checked}, nil
 }
 
 // stopChecked records an account the platform refused, exactly as a crawl does,
 // so the admin and the next pass agree about it.
-func (s *Service) stopChecked(ctx context.Context, q *sqlc.Queries, id int64, label string, status sqlc.BotStatus, message string) (CheckResult, error) {
+func (s *Service) stopChecked(ctx context.Context, q *sqlc.Queries, id int64, label, platform string, checked []PlatformCheck, status sqlc.BotStatus, message string) (CheckResult, error) {
 	if err := q.StopBot(ctx, sqlc.StopBotParams{ID: id, Status: status, Message: &message}); err != nil {
 		return CheckResult{}, err
 	}
-	s.logger.WarnContext(ctx, "account checked: the platform refused it", "bot", label, "status", status)
-	return CheckResult{LoggedIn: false, Status: string(status), Message: message}, nil
+	s.logger.WarnContext(ctx, "account checked: the platform refused it", "bot", label, "platform", platform, "status", status)
+	return CheckResult{LoggedIn: false, Status: string(status), Message: message, Platforms: checked}, nil
 }
 
 // LoginBot opens a browser window on this machine for a person to log the
@@ -356,6 +392,25 @@ func Register(r *httpx.Router, svc *Service, authSvc *auth.Service, logger *slog
 			logger.Warn("extend write deadline", "err", err)
 		}
 		res, err := svc.CheckBot(req.Context(), id)
+		if err != nil {
+			httpx.Respond(w, req, logger, nil, err)
+			return
+		}
+		httpx.JSON(w, http.StatusOK, res)
+	}))
+	r.Handle(http.MethodPost, "/admin/threads/read", protect(func(w http.ResponseWriter, req *http.Request) {
+		var in struct {
+			URL string `json:"url"`
+		}
+		if !httpx.DecodeJSON(w, req, &in) {
+			return
+		}
+		// Opening the post and reading the page takes far longer than the server's
+		// WriteTimeout, exactly as a bot check does.
+		if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(ThreadsWait)); err != nil {
+			logger.Warn("extend write deadline", "err", err)
+		}
+		res, err := svc.ReadThreadsPost(req.Context(), in.URL)
 		if err != nil {
 			httpx.Respond(w, req, logger, nil, err)
 			return
