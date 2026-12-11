@@ -238,15 +238,21 @@ type PostKeyword struct {
 }
 
 type PostRequest struct {
-	ID        int64
-	Url       string
-	Note      string
-	Name      string
-	Email     string
-	Status    string
-	CreatedAt time.Time
-	HandledBy *int64
-	HandledAt *time.Time
+	ID               int64
+	Url              string
+	Note             string
+	Name             string
+	Email            string
+	Status           string
+	CreatedAt        time.Time
+	HandledBy        *int64
+	HandledAt        *time.Time
+	CheckRequestedAt *time.Time
+	CheckStartedAt   *time.Time
+	CheckedAt        *time.Time
+	CheckError       *string
+	PostID           *string
+	CheckBotID       *int64
 }
 
 type PostView struct {

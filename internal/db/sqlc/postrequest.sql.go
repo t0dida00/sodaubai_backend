@@ -10,6 +10,31 @@ import (
 	"time"
 )
 
+const closePostRequestsOfPost = `-- name: ClosePostRequestsOfPost :execrows
+UPDATE post_requests
+SET status = $1,
+    handled_by = $2,
+    handled_at = now()
+WHERE post_id = $3 AND status = 'open'
+`
+
+type ClosePostRequestsOfPostParams struct {
+	Status   string
+	EditorID *int64
+	PostID   *string
+}
+
+// The draft a request's link produced has been published or rejected, so the
+// request itself is settled: it leaves the Open tab without an editor having
+// to close it by hand. Published counts as done, anything else as dismissed.
+func (q *Queries) ClosePostRequestsOfPost(ctx context.Context, arg ClosePostRequestsOfPostParams) (int64, error) {
+	result, err := q.db.Exec(ctx, closePostRequestsOfPost, arg.Status, arg.EditorID, arg.PostID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countOpenPostRequests = `-- name: CountOpenPostRequests :one
 SELECT count(*) FROM post_requests WHERE status = 'open'
 `
@@ -48,6 +73,18 @@ func (q *Queries) CountPostRequestsByStatus(ctx context.Context) ([]CountPostReq
 		return nil, err
 	}
 	return items, nil
+}
+
+const countWaitingPostRequestChecks = `-- name: CountWaitingPostRequestChecks :one
+SELECT count(*) FROM post_requests
+WHERE check_requested_at IS NOT NULL OR check_started_at IS NOT NULL
+`
+
+func (q *Queries) CountWaitingPostRequestChecks(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countWaitingPostRequestChecks)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const createPostRequest = `-- name: CreatePostRequest :one
@@ -110,8 +147,86 @@ func (q *Queries) FindOpenPostRequest(ctx context.Context, url string) (int64, e
 	return id, err
 }
 
+const finishPostRequestCheck = `-- name: FinishPostRequestCheck :exec
+UPDATE post_requests
+SET check_started_at = NULL, checked_at = now(), check_bot_id = NULL,
+    post_id = $1, check_error = $2
+WHERE id = $3
+`
+
+type FinishPostRequestCheckParams struct {
+	PostID     *string
+	CheckError *string
+	ID         int64
+}
+
+// The read ended: post_id is the draft it made, check_error what went wrong.
+func (q *Queries) FinishPostRequestCheck(ctx context.Context, arg FinishPostRequestCheckParams) error {
+	_, err := q.db.Exec(ctx, finishPostRequestCheck, arg.PostID, arg.CheckError, arg.ID)
+	return err
+}
+
+const getPostRequest = `-- name: GetPostRequest :one
+SELECT id, url, status FROM post_requests WHERE id = $1
+`
+
+type GetPostRequestRow struct {
+	ID     int64
+	Url    string
+	Status string
+}
+
+func (q *Queries) GetPostRequest(ctx context.Context, id int64) (GetPostRequestRow, error) {
+	row := q.db.QueryRow(ctx, getPostRequest, id)
+	var i GetPostRequestRow
+	err := row.Scan(&i.ID, &i.Url, &i.Status)
+	return i, err
+}
+
+const listCheckablePostRequests = `-- name: ListCheckablePostRequests :many
+SELECT id, url FROM post_requests
+WHERE status = 'open'
+  AND check_requested_at IS NULL
+  AND check_started_at IS NULL
+  AND post_id IS NULL
+ORDER BY created_at, id
+`
+
+type ListCheckablePostRequestsRow struct {
+	ID  int64
+	Url string
+}
+
+// The open requests with no draft behind them, with their links so the caller
+// can drop the ones nothing can read. Both "Check all" and its count use this.
+//
+// A read that failed left no draft, so the request is offered again: a link
+// refused for its address, or one whose page did not load, is exactly what an
+// editor retries after fixing the address or picking another account. Only a
+// read that produced a draft (post_id) is done with.
+func (q *Queries) ListCheckablePostRequests(ctx context.Context) ([]ListCheckablePostRequestsRow, error) {
+	rows, err := q.db.Query(ctx, listCheckablePostRequests)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCheckablePostRequestsRow{}
+	for rows.Next() {
+		var i ListCheckablePostRequestsRow
+		if err := rows.Scan(&i.ID, &i.Url); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPostRequests = `-- name: ListPostRequests :many
 SELECT r.id, r.url, r.note, r.name, r.email, r.status, r.created_at, r.handled_at,
+       r.check_requested_at, r.check_started_at, r.checked_at, r.check_error, r.post_id,
        coalesce(e.name, '')::text AS handled_by_name
 FROM post_requests r
 LEFT JOIN editors e ON e.id = r.handled_by
@@ -127,15 +242,20 @@ type ListPostRequestsParams struct {
 }
 
 type ListPostRequestsRow struct {
-	ID            int64
-	Url           string
-	Note          string
-	Name          string
-	Email         string
-	Status        string
-	CreatedAt     time.Time
-	HandledAt     *time.Time
-	HandledByName string
+	ID               int64
+	Url              string
+	Note             string
+	Name             string
+	Email            string
+	Status           string
+	CreatedAt        time.Time
+	HandledAt        *time.Time
+	CheckRequestedAt *time.Time
+	CheckStartedAt   *time.Time
+	CheckedAt        *time.Time
+	CheckError       *string
+	PostID           *string
+	HandledByName    string
 }
 
 // Requests in a status (NULL: every status), newest first, one page.
@@ -157,6 +277,11 @@ func (q *Queries) ListPostRequests(ctx context.Context, arg ListPostRequestsPara
 			&i.Status,
 			&i.CreatedAt,
 			&i.HandledAt,
+			&i.CheckRequestedAt,
+			&i.CheckStartedAt,
+			&i.CheckedAt,
+			&i.CheckError,
+			&i.PostID,
 			&i.HandledByName,
 		); err != nil {
 			return nil, err
@@ -176,6 +301,72 @@ DELETE FROM post_requests WHERE status <> 'open' AND handled_at < $1
 // Handled requests are deleted Retention after they were handled.
 func (q *Queries) PurgePostRequests(ctx context.Context, before *time.Time) (int64, error) {
 	result, err := q.db.Exec(ctx, purgePostRequests, before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const releaseStartedPostRequestChecks = `-- name: ReleaseStartedPostRequestChecks :execrows
+UPDATE post_requests
+SET check_started_at = NULL, check_requested_at = coalesce(check_requested_at, now())
+WHERE check_started_at IS NOT NULL
+`
+
+// Checks left half-done by a restart go back into the queue: a worker that
+// stopped mid-read would otherwise leave them claimed for ever.
+func (q *Queries) ReleaseStartedPostRequestChecks(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, releaseStartedPostRequestChecks)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const requestPostRequestCheck = `-- name: RequestPostRequestCheck :execrows
+UPDATE post_requests
+SET check_requested_at = now(), check_error = NULL, check_bot_id = $1
+WHERE id = $2
+  AND check_requested_at IS NULL
+  AND check_started_at IS NULL
+`
+
+type RequestPostRequestCheckParams struct {
+	BotID *int64
+	ID    int64
+}
+
+// An editor pressed "Check": the read is recorded here, with the account they
+// chose, and a worker takes it from the queue the way a crawl is queued. A
+// request already waiting or being read is left alone, so pressing twice
+// changes nothing.
+func (q *Queries) RequestPostRequestCheck(ctx context.Context, arg RequestPostRequestCheckParams) (int64, error) {
+	result, err := q.db.Exec(ctx, requestPostRequestCheck, arg.BotID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const requestPostRequestChecks = `-- name: RequestPostRequestChecks :execrows
+UPDATE post_requests
+SET check_requested_at = now(), check_error = NULL, check_bot_id = $1
+WHERE id = ANY($2::bigint[])
+  AND status = 'open'
+  AND check_requested_at IS NULL
+  AND check_started_at IS NULL
+  AND post_id IS NULL
+`
+
+type RequestPostRequestChecksParams struct {
+	BotID *int64
+	Ids   []int64
+}
+
+// "Check all": records the read for the requests given, which the caller has
+// already narrowed to the links something can read.
+func (q *Queries) RequestPostRequestChecks(ctx context.Context, arg RequestPostRequestChecksParams) (int64, error) {
+	result, err := q.db.Exec(ctx, requestPostRequestChecks, arg.BotID, arg.Ids)
 	if err != nil {
 		return 0, err
 	}
@@ -203,4 +394,32 @@ func (q *Queries) SetPostRequestStatus(ctx context.Context, arg SetPostRequestSt
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const takeNextPostRequestCheck = `-- name: TakeNextPostRequestCheck :one
+UPDATE post_requests
+SET check_started_at = now(), check_requested_at = NULL
+WHERE id = (
+    SELECT id FROM post_requests
+    WHERE check_requested_at IS NOT NULL AND check_started_at IS NULL
+    ORDER BY check_requested_at, id
+    FOR UPDATE SKIP LOCKED
+    LIMIT 1
+)
+RETURNING id, url, check_bot_id
+`
+
+type TakeNextPostRequestCheckRow struct {
+	ID         int64
+	Url        string
+	CheckBotID *int64
+}
+
+// The oldest check waiting, claimed for this worker. FOR UPDATE SKIP LOCKED so
+// two workers never take the same one.
+func (q *Queries) TakeNextPostRequestCheck(ctx context.Context) (TakeNextPostRequestCheckRow, error) {
+	row := q.db.QueryRow(ctx, takeNextPostRequestCheck)
+	var i TakeNextPostRequestCheckRow
+	err := row.Scan(&i.ID, &i.Url, &i.CheckBotID)
+	return i, err
 }

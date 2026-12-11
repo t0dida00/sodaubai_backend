@@ -107,6 +107,12 @@ func run(logger *slog.Logger) error {
 		deps.Crawler.Report = reporter.Crawled
 		// Crawl each channel automatically at its own interval
 		go crawler.Loop(ctx, deps.Crawler, crawler.ScheduleEvery, logger)
+		// Read the links an editor pressed "Check" on, one at a time, in the background:
+		// a read drives a browser for about half a minute, far too long to hold the admin's
+		// request open for.
+		// A link nothing can read is refused at the press, before it takes a worker's turn.
+		deps.Requests.UseReader(deps.Crawler)
+		go postrequest.CheckLoop(ctx, deps.Requests, threadsReader{deps.Crawler}, postrequest.CheckEvery, logger)
 		logger.Info("crawler enabled: scheduled crawls and the admin buttons", "profiles", profiles)
 	}
 
@@ -194,6 +200,20 @@ func run(logger *slog.Logger) error {
 		logger.Warn("INTERNAL_TOKEN is not set: any client that reaches the API can call it, and rate limits count per connection address")
 	}
 	return server.Run(ctx, logger, cfg.Host, cfg.Port, cfg.ShutdownTimeout, api.NewHandler(deps))
+}
+
+// threadsReader lets the post-request worker read a link through the crawler,
+// without the postrequest package depending on the crawler.
+type threadsReader struct{ svc *crawler.Service }
+
+func (r threadsReader) ReadThreadsPost(ctx context.Context, url string) (string, bool, error) {
+	res, err := r.svc.ReadThreadsPost(ctx, url)
+	return res.PostID, res.Created, err
+}
+
+func (r threadsReader) ReadFacebookPost(ctx context.Context, url string, botID int64) (string, bool, error) {
+	res, err := r.svc.ReadFacebookPost(ctx, url, botID)
+	return res.PostID, res.Created, err
 }
 
 // registerTelegramWebhook points the bot at our webhook on every start, so a
