@@ -366,6 +366,17 @@ func (s *Service) run(ctx context.Context, q *sqlc.Queries, t sqlc.ListCrawlTarg
 	if err := q.ClearCrawlRequest(context.WithoutCancel(ctx), t.ID); err != nil {
 		return 0, 0, runErr, err
 	}
+	// "Last crawled" is when the crawl ended, not when its feed had been read: it used to be
+	// written inside crawl(), which left the channel's column minutes ahead of the crawl log's
+	// own row for the same crawl (noticed 2026-12-11).
+	//
+	// A failed crawl moves it too, deliberately: the schedule reads this column to decide what
+	// is due, and a pass runs every ScheduleEvery (a minute). Leaving it behind on failure would
+	// retry a broken channel every minute for the rest of its two-hour slot, which is exactly
+	// how a channel whose browser hangs would crowd out the others.
+	if err := q.MarkChannelCrawled(context.WithoutCancel(ctx), t.ID); err != nil {
+		return 0, 0, runErr, err
+	}
 	status, message := "succeeded", (*string)(nil)
 	if runErr != nil {
 		status = "failed"
@@ -469,9 +480,6 @@ func (s *Service) crawl(ctx context.Context, q *sqlc.Queries, t sqlc.ListCrawlTa
 			if ok {
 				newIDs = append(newIDs, "fb-"+it.ExternalID)
 			}
-		}
-		if err := qtx.MarkChannelCrawled(ctx, t.ID); err != nil {
-			return err
 		}
 		return qtx.MarkBotUsed(ctx, t.BotID)
 	})

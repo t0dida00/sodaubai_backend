@@ -204,9 +204,12 @@ func TestRunOnceLoggedOutAndBrowserErrors(t *testing.T) {
 		t.Error("a browser failure must not stop the account")
 	}
 
-	// A lost session stops it with status "error".
+	// A lost session stops it with status "error". The pass above counted as an attempt
+	// (last_crawled_at moved), so the channels are not due again until the next slot: ask
+	// for one by name, as "Crawl now" does.
 	out := &fakeFetcher{page: Page{State: PageLoggedOut}}
-	if _, err := newService(pool, out).RunOnce(ctx, nil); err != nil {
+	group := "nhom-a"
+	if _, err := newService(pool, out).RunOnce(ctx, &group); err != nil {
 		t.Fatal(err)
 	}
 	if n := count(t, pool, `SELECT count(*) FROM bot_accounts WHERE id = 1 AND status = 'error' AND status_message IS NOT NULL`); n != 1 {
@@ -727,6 +730,50 @@ func TestCancelAllStopsNothingWhenIdle(t *testing.T) {
 	}
 	if stopped != 0 {
 		t.Errorf("stopped = %d, want 0", stopped)
+	}
+}
+
+// The Channels table's "Last crawled" and the crawl log's row describe the
+// same crawl, so they must not disagree: the column is written when the run
+// ends, not when the feed had been read (which left it minutes ahead).
+func TestLastCrawledMatchesTheRunItBelongsTo(t *testing.T) {
+	pool, ctx := setup(t)
+	svc := newService(pool, &fakeFetcher{page: Page{State: PageOK, Payloads: []string{feedJSON}}})
+	group := "nhom-a"
+
+	if _, err := svc.RunOnce(ctx, &group); err != nil {
+		t.Fatal(err)
+	}
+
+	var lastCrawled, finished time.Time
+	if err := pool.QueryRow(ctx, `SELECT last_crawled_at FROM tracked_groups WHERE id = $1`, group).Scan(&lastCrawled); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx,
+		`SELECT finished_at FROM automation_runs WHERE kind = 'crawl' AND group_id = $1 ORDER BY id DESC LIMIT 1`, group,
+	).Scan(&finished); err != nil {
+		t.Fatal(err)
+	}
+	// Both are written as the run ends, so they land within the same moment.
+	if d := finished.Sub(lastCrawled); d > time.Second || d < -time.Second {
+		t.Errorf("last_crawled_at and the run's finished_at are %v apart", d)
+	}
+}
+
+// A channel whose crawl failed still counts as tried: the schedule looks at
+// this column, and a pass runs every minute, so leaving it behind would retry
+// a broken channel all through its two-hour slot and crowd out the others.
+func TestAFailedCrawlStillCountsAsTried(t *testing.T) {
+	pool, ctx := setup(t)
+	svc := newService(pool, &fakeFetcher{err: errors.New("the browser died")})
+	group := "nhom-a"
+
+	if _, err := svc.RunOnce(ctx, &group); err != nil {
+		t.Fatal(err)
+	}
+
+	if n := count(t, pool, `SELECT count(*) FROM tracked_groups WHERE id = 'nhom-a' AND last_crawled_at IS NOT NULL`); n != 1 {
+		t.Error("a failed crawl left the channel due again, so it would be retried every minute")
 	}
 }
 
