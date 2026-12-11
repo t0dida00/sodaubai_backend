@@ -63,6 +63,22 @@ func (q *Queries) FillCrawledAuthor(ctx context.Context, arg FillCrawledAuthorPa
 	return err
 }
 
+const findChannelByOwner = `-- name: FindChannelByOwner :one
+SELECT id FROM tracked_groups
+WHERE platform = 'facebook' AND url <> '' AND url ILIKE '%/' || $1::text || '%'
+ORDER BY id
+LIMIT 1
+`
+
+// The tracked channel whose address names this group, page or profile, so a
+// checked link is filed under the channel it belongs to when there is one.
+func (q *Queries) FindChannelByOwner(ctx context.Context, owner string) (string, error) {
+	row := q.db.QueryRow(ctx, findChannelByOwner, owner)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getBotByLabel = `-- name: GetBotByLabel :one
 SELECT id, label, secret_ref, status FROM bot_accounts WHERE lower(label) = lower($1)
 `
@@ -84,6 +100,43 @@ func (q *Queries) GetBotByLabel(ctx context.Context, lower string) (GetBotByLabe
 		&i.Status,
 	)
 	return i, err
+}
+
+const getBotForCheck = `-- name: GetBotForCheck :one
+SELECT id, label, secret_ref, status FROM bot_accounts WHERE id = $1
+`
+
+type GetBotForCheckRow struct {
+	ID        int64
+	Label     string
+	SecretRef string
+	Status    BotStatus
+}
+
+// One crawler account by id, for a read an editor pointed at a bot.
+func (q *Queries) GetBotForCheck(ctx context.Context, id int64) (GetBotForCheckRow, error) {
+	row := q.db.QueryRow(ctx, getBotForCheck, id)
+	var i GetBotForCheckRow
+	err := row.Scan(
+		&i.ID,
+		&i.Label,
+		&i.SecretRef,
+		&i.Status,
+	)
+	return i, err
+}
+
+const getThreadsPostTitle = `-- name: GetThreadsPostTitle :one
+SELECT summary FROM posts WHERE id = $1
+`
+
+// The title of a post already stored, so reading the same link twice gives the
+// first draft back instead of refusing or duplicating.
+func (q *Queries) GetThreadsPostTitle(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, getThreadsPostTitle, id)
+	var summary string
+	err := row.Scan(&summary)
+	return summary, err
 }
 
 const insertCrawledMedia = `-- name: InsertCrawledMedia :exec
@@ -145,6 +198,95 @@ func (q *Queries) InsertCrawledPost(ctx context.Context, arg InsertCrawledPostPa
 	result, err := q.db.Exec(ctx, insertCrawledPost,
 		arg.ID,
 		arg.GroupID,
+		arg.ExternalID,
+		arg.Url,
+		arg.PostedAt,
+		arg.Summary,
+		arg.Content,
+		arg.ContentHash,
+		arg.SearchFolded,
+		arg.Author,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const insertFacebookPost = `-- name: InsertFacebookPost :execrows
+INSERT INTO posts (id, group_id, external_id, url, state, origin, posted_at, summary, content, content_hash,
+                   verify_status, ai_summary, search_folded, author)
+VALUES ($1, $2, $3, $4, 'draft', 'manual',
+        $5, $6, $7, $8, 'unverified', '',
+        $9, $10)
+ON CONFLICT DO NOTHING
+`
+
+type InsertFacebookPostParams struct {
+	ID           string
+	GroupID      string
+	ExternalID   string
+	Url          string
+	PostedAt     time.Time
+	Summary      string
+	Content      string
+	ContentHash  string
+	SearchFolded string
+	Author       string
+}
+
+// A post read from one Facebook link becomes a draft, under its own channel
+// when that is tracked and under 'facebook-links' when it is not. Its origin
+// is 'manual': an editor asked for it from a post request, rather than the
+// crawler finding it on a schedule. A post already stored is left as it is.
+func (q *Queries) InsertFacebookPost(ctx context.Context, arg InsertFacebookPostParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertFacebookPost,
+		arg.ID,
+		arg.GroupID,
+		arg.ExternalID,
+		arg.Url,
+		arg.PostedAt,
+		arg.Summary,
+		arg.Content,
+		arg.ContentHash,
+		arg.SearchFolded,
+		arg.Author,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const insertThreadsPost = `-- name: InsertThreadsPost :execrows
+INSERT INTO posts (id, group_id, external_id, url, state, origin, posted_at, summary, content, content_hash,
+                   verify_status, ai_summary, search_folded, author)
+VALUES ($1, 'threads', $2, $3, 'draft', 'manual', $4,
+        $5, $6, $7, 'unverified', '', $8,
+        $9)
+ON CONFLICT DO NOTHING
+`
+
+type InsertThreadsPostParams struct {
+	ID           string
+	ExternalID   string
+	Url          string
+	PostedAt     time.Time
+	Summary      string
+	Content      string
+	ContentHash  string
+	SearchFolded string
+	Author       string
+}
+
+// A post read from a Threads link becomes a draft, under the channel standing
+// for the platform ('threads'). Its origin is 'manual': an editor asked for it
+// from a post request, rather than the crawler finding it on a schedule.
+// A post already stored (same link) is left as it is, so checking the same
+// request twice never duplicates.
+func (q *Queries) InsertThreadsPost(ctx context.Context, arg InsertThreadsPostParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertThreadsPost,
+		arg.ID,
 		arg.ExternalID,
 		arg.Url,
 		arg.PostedAt,

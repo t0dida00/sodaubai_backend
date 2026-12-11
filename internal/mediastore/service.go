@@ -35,7 +35,9 @@ const (
 
 // SourceHosts are the hosts media is downloaded from: the platforms' own media
 // servers. An address read from a post is never fetched from anywhere else.
-var SourceHosts = []string{"fbcdn.net"}
+// Threads serves its media from Instagram's servers, since it runs on the same
+// stack, so a Threads post's photos and videos come from cdninstagram.com.
+var SourceHosts = []string{"fbcdn.net", "cdninstagram.com"}
 
 // IsSourceURL reports whether raw is an https address on one of SourceHosts:
 // the only media addresses a crawled post may keep.

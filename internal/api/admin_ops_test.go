@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -160,7 +161,9 @@ func TestAdminChannels(t *testing.T) {
 		t.Errorf("new channel should have no bot: %+v", list)
 	}
 	i := slices.IndexFunc(list, func(c channel.Channel) bool { return c.ID == "review-sai-gon" })
-	if len(list) != 6 || i < 0 || list[i].Active || list[i].Posts.Total == 0 {
+	// Six Facebook channels and the one standing for Threads, which posts read from a
+	// Threads link belong to (migration 00027): it is listed like any other channel.
+	if len(list) != 7 || i < 0 || list[i].Active || list[i].Posts.Total == 0 {
 		t.Errorf("channel list = %+v", list)
 	}
 	var meta group.MetaResponse
@@ -262,7 +265,7 @@ func TestAdminSettingsAndAutomation(t *testing.T) {
 
 	var got setting.Response
 	call(t, http.MethodGet, base+"/admin/settings", token, nil, &got)
-	if got.Settings != setting.Defaults() || got.UpdatedAt != nil {
+	if !reflect.DeepEqual(got.Settings, setting.Defaults()) || got.UpdatedAt != nil {
 		t.Fatalf("initial settings = %+v", got)
 	}
 
@@ -273,7 +276,7 @@ func TestAdminSettingsAndAutomation(t *testing.T) {
 	}
 	next.HFModel = "Qwen/Qwen2.5-7B-Instruct"
 	next.AutomationEnabled = false
-	if status := call(t, http.MethodPut, base+"/admin/settings", token, next, &got); status != http.StatusOK || got.Settings != next || got.UpdatedAt == nil {
+	if status := call(t, http.MethodPut, base+"/admin/settings", token, next, &got); status != http.StatusOK || !reflect.DeepEqual(got.Settings, next) || got.UpdatedAt == nil {
 		t.Fatalf("save = %d %+v", status, got)
 	}
 

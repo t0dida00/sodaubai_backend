@@ -13,7 +13,8 @@ import (
 )
 
 const countChannels = `-- name: CountChannels :one
-SELECT count(*) FILTER (WHERE active) AS active, count(*) AS total FROM tracked_groups
+SELECT count(*) FILTER (WHERE active) AS active, count(*) AS total
+FROM tracked_groups WHERE platform = 'facebook' AND url <> ''
 `
 
 type CountChannelsRow struct {
@@ -21,6 +22,11 @@ type CountChannelsRow struct {
 	Total  int64
 }
 
+// The channels the crawler follows. The channels standing for a platform
+// rather than a group (Threads, migration 00027; Facebook links, migration
+// 00029) are left out: they are never crawled, so counting them would make
+// the dashboard claim sources nobody follows. They carry no address, which
+// is what tells them apart.
 func (q *Queries) CountChannels(ctx context.Context) (CountChannelsRow, error) {
 	row := q.db.QueryRow(ctx, countChannels)
 	var i CountChannelsRow

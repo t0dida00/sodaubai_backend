@@ -791,9 +791,21 @@ func TestCheckBotReportsALiveSession(t *testing.T) {
 	if !res.LoggedIn || res.Message != msgCheckOK {
 		t.Errorf("res = %+v, want a live session", res)
 	}
-	// Facebook's own page, with that account's profile; nothing is crawled.
-	if len(fetch.calls) != 1 || !strings.HasSuffix(fetch.calls[0], " https://www.facebook.com/") {
-		t.Errorf("calls = %v, want one fetch of the home page", fetch.calls)
+	// Both platforms' own pages, with that account's profile; nothing is crawled. One
+	// session serves both, and a crawl reads Facebook while "Check" on a post request
+	// reads Threads, so either can be the one refused.
+	if len(fetch.calls) != 2 ||
+		!strings.HasSuffix(fetch.calls[0], " https://www.facebook.com/") ||
+		!strings.HasSuffix(fetch.calls[1], " https://www.threads.com/") {
+		t.Errorf("calls = %v, want the home page of each platform", fetch.calls)
+	}
+	if len(res.Platforms) != 2 || res.Platforms[0].Platform != "facebook" || res.Platforms[1].Platform != "threads" {
+		t.Errorf("platforms = %+v", res.Platforms)
+	}
+	for _, p := range res.Platforms {
+		if !p.LoggedIn {
+			t.Errorf("%s reported as logged out", p.Platform)
+		}
 	}
 	// An account that answers is left exactly as it was.
 	if n := count(t, pool, `SELECT count(*) FROM bot_accounts WHERE id = 1 AND status = 'active'`); n != 1 {

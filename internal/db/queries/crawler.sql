@@ -95,3 +95,45 @@ SET logo = sqlc.arg(logo),
     logo_attempts = CASE WHEN logo IS DISTINCT FROM sqlc.arg(logo)::text THEN 0 ELSE logo_attempts END,
     logo_error = CASE WHEN logo IS DISTINCT FROM sqlc.arg(logo)::text THEN NULL ELSE logo_error END
 WHERE id = sqlc.arg(id);
+
+-- name: InsertThreadsPost :execrows
+-- A post read from a Threads link becomes a draft, under the channel standing
+-- for the platform ('threads'). Its origin is 'manual': an editor asked for it
+-- from a post request, rather than the crawler finding it on a schedule.
+-- A post already stored (same link) is left as it is, so checking the same
+-- request twice never duplicates.
+INSERT INTO posts (id, group_id, external_id, url, state, origin, posted_at, summary, content, content_hash,
+                   verify_status, ai_summary, search_folded, author)
+VALUES (sqlc.arg(id), 'threads', sqlc.arg(external_id), sqlc.arg(url), 'draft', 'manual', sqlc.arg(posted_at),
+        sqlc.arg(summary), sqlc.arg(content), sqlc.arg(content_hash), 'unverified', '', sqlc.arg(search_folded),
+        sqlc.arg(author))
+ON CONFLICT DO NOTHING;
+
+-- name: GetThreadsPostTitle :one
+-- The title of a post already stored, so reading the same link twice gives the
+-- first draft back instead of refusing or duplicating.
+SELECT summary FROM posts WHERE id = sqlc.arg(id);
+
+-- name: InsertFacebookPost :execrows
+-- A post read from one Facebook link becomes a draft, under its own channel
+-- when that is tracked and under 'facebook-links' when it is not. Its origin
+-- is 'manual': an editor asked for it from a post request, rather than the
+-- crawler finding it on a schedule. A post already stored is left as it is.
+INSERT INTO posts (id, group_id, external_id, url, state, origin, posted_at, summary, content, content_hash,
+                   verify_status, ai_summary, search_folded, author)
+VALUES (sqlc.arg(id), sqlc.arg(group_id), sqlc.arg(external_id), sqlc.arg(url), 'draft', 'manual',
+        sqlc.arg(posted_at), sqlc.arg(summary), sqlc.arg(content), sqlc.arg(content_hash), 'unverified', '',
+        sqlc.arg(search_folded), sqlc.arg(author))
+ON CONFLICT DO NOTHING;
+
+-- name: FindChannelByOwner :one
+-- The tracked channel whose address names this group, page or profile, so a
+-- checked link is filed under the channel it belongs to when there is one.
+SELECT id FROM tracked_groups
+WHERE platform = 'facebook' AND url <> '' AND url ILIKE '%/' || sqlc.arg(owner)::text || '%'
+ORDER BY id
+LIMIT 1;
+
+-- name: GetBotForCheck :one
+-- One crawler account by id, for a read an editor pointed at a bot.
+SELECT id, label, secret_ref, status FROM bot_accounts WHERE id = sqlc.arg(id);
