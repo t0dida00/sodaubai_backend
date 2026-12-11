@@ -27,17 +27,21 @@ const MaxLoginWindows = 10
 
 // Messages of the admin's "crawl now" and "log in" buttons (shown to editors).
 const (
-	msgDisabled     = "This server does not run the crawler. Set CRAWLER_ENABLED on a machine with Chrome and try again."
-	msgBusy         = "A crawl is running, try again in a few minutes"
-	msgLoginOpen    = "This account already has a login window open on the crawler machine"
-	msgTooManyLogin = "Too many login windows are open. Finish one of them first."
-	msgPaused       = "The crawler is turned off in Settings"
-	msgNoTarget     = "This channel cannot be crawled: it is paused or has no bot assigned"
-	msgBotInactive  = "The bot account \"%s\" is not active"
-	msgBotNotFound  = "Account not found"
-	msgNoneToCrawl  = "No tracked channel has an active bot account"
-	msgLoginAborted = "Login not finished: the window was closed or the wait ran out"
-	msgLoginFailed  = "Could not open the browser on the crawler machine. See the server log for the reason."
+	msgDisabled        = "This server does not run the crawler. Set CRAWLER_ENABLED on a machine with Chrome and try again."
+	msgBusy            = "A crawl is running, try again in a few minutes"
+	msgLoginOpen       = "This account already has a login window open on the crawler machine"
+	msgTooManyLogin    = "Too many login windows are open. Finish one of them first."
+	msgPaused          = "The crawler is turned off in Settings"
+	msgNoTarget        = "This channel cannot be crawled: it is paused or has no bot assigned"
+	msgBotInactive     = "The bot account \"%s\" is not active"
+	msgBotNotFound     = "Account not found"
+	msgNoneToCrawl     = "No tracked channel has an active bot account"
+	msgLoginAborted    = "Login not finished: the window was closed or the wait ran out"
+	msgLoginFailed     = "Could not open the browser on the crawler machine. See the server log for the reason."
+	msgCheckOK         = "The account is still logged in."
+	msgCheckLoggedOut  = "The login session is gone: the account must be logged in again."
+	msgCheckCheckpoint = "Facebook is asking this account to verify itself (checkpoint). Resolve it on the account, then log in again."
+	msgCheckFailed     = "Could not open Facebook to check the account. See the server log for the reason."
 )
 
 // RequestCrawl queues a channel for the crawler's next pass, whether it is
@@ -150,6 +154,81 @@ func (s *Service) RequestCrawlAll(ctx context.Context) (int, error) {
 	return queued, nil
 }
 
+// CheckResult is what a check of one account found.
+type CheckResult struct {
+	// LoggedIn is true only when Facebook showed the account its own page.
+	LoggedIn bool `json:"loggedIn"`
+	// Status is the account's status after the check: unchanged while it is
+	// logged in, "error" or "checkpoint" when the platform refused it.
+	Status string `json:"status"`
+	// Message says what was found, for the editor.
+	Message string `json:"message"`
+}
+
+// CheckBot opens Facebook with the account's stored session and reports
+// whether it is still logged in, for the admin's "Check login" button.
+//
+// It answers a question an editor otherwise has to wait for a crawl to learn:
+// a session can expire or hit a checkpoint at any time, and until something
+// crawls, the account still looks usable. Nothing is crawled and no post is
+// stored; the page is opened and thrown away.
+//
+// A refused account is stopped here as a crawl would stop it, so the admin and
+// the next pass agree about it. An account that answers is left as it is: this
+// button reports, it does not activate (an account the platform stopped is
+// reactivated by a person, who confirms they have checked it).
+func (s *Service) CheckBot(ctx context.Context, botID int64) (CheckResult, error) {
+	// The read side, like a login: several checks may run at once, a crawl pass may not.
+	if !s.busy.TryRLock() {
+		return CheckResult{}, httpx.Conflict(msgBusy)
+	}
+	defer s.busy.RUnlock()
+
+	q := sqlc.New(s.pool)
+	bot, err := q.GetBot(ctx, botID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return CheckResult{}, httpx.NotFound(msgBotNotFound)
+	}
+	if err != nil {
+		return CheckResult{}, err
+	}
+	dir, err := ProfileDir(s.profiles, bot.SecretRef)
+	if err != nil {
+		return CheckResult{}, httpx.Invalid("Invalid secret name")
+	}
+	// One browser per profile: a window open for a login is using this one.
+	if err := s.claimWindow(dir); err != nil {
+		return CheckResult{}, err
+	}
+	defer s.releaseWindow(dir)
+
+	// Facebook's own home page: logged in it shows the feed, logged out the login form.
+	page, err := s.browser.Fetch(ctx, dir, "https://www.facebook.com/")
+	if err != nil {
+		s.logger.ErrorContext(ctx, "check failed", "bot", bot.Label, "err", err)
+		return CheckResult{}, &httpx.Problem{Status: http.StatusBadGateway, Message: msgCheckFailed}
+	}
+
+	switch page.State {
+	case PageCheckpoint:
+		return s.stopChecked(ctx, q, bot.ID, bot.Label, sqlc.BotStatusCheckpoint, msgCheckCheckpoint)
+	case PageLoggedOut:
+		return s.stopChecked(ctx, q, bot.ID, bot.Label, sqlc.BotStatusError, msgCheckLoggedOut)
+	}
+	s.logger.InfoContext(ctx, "account checked: still logged in", "bot", bot.Label)
+	return CheckResult{LoggedIn: true, Status: string(bot.Status), Message: msgCheckOK}, nil
+}
+
+// stopChecked records an account the platform refused, exactly as a crawl does,
+// so the admin and the next pass agree about it.
+func (s *Service) stopChecked(ctx context.Context, q *sqlc.Queries, id int64, label string, status sqlc.BotStatus, message string) (CheckResult, error) {
+	if err := q.StopBot(ctx, sqlc.StopBotParams{ID: id, Status: status, Message: &message}); err != nil {
+		return CheckResult{}, err
+	}
+	s.logger.WarnContext(ctx, "account checked: the platform refused it", "bot", label, "status", status)
+	return CheckResult{LoggedIn: false, Status: string(status), Message: message}, nil
+}
+
 // LoginBot opens a browser window on this machine for a person to log the
 // account in, and waits until they are done. Nothing they type passes through
 // here: the session stays in the account's browser profile.
@@ -253,6 +332,19 @@ func Register(r *httpx.Router, svc *Service, authSvc *auth.Service, logger *slog
 			return
 		}
 		httpx.JSON(w, http.StatusOK, map[string]int{"cancelled": n})
+	}))
+	r.Handle(http.MethodPost, "/admin/bots/{id}/check", protect(func(w http.ResponseWriter, req *http.Request) {
+		id, err := strconv.ParseInt(req.PathValue("id"), 10, 64)
+		if err != nil {
+			httpx.Error(w, http.StatusNotFound, msgBotNotFound)
+			return
+		}
+		res, err := svc.CheckBot(req.Context(), id)
+		if err != nil {
+			httpx.Respond(w, req, logger, nil, err)
+			return
+		}
+		httpx.JSON(w, http.StatusOK, res)
 	}))
 	r.Handle(http.MethodPost, "/admin/bots/{id}/login", protect(func(w http.ResponseWriter, req *http.Request) {
 		id, err := strconv.ParseInt(req.PathValue("id"), 10, 64)

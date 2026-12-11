@@ -730,6 +730,82 @@ func TestCancelAllStopsNothingWhenIdle(t *testing.T) {
 	}
 }
 
+// "Check login" answers the question an editor would otherwise have to wait
+// for a crawl to learn: is this account's stored session still good?
+func TestCheckBotReportsALiveSession(t *testing.T) {
+	pool, ctx := setup(t)
+	fetch := &fakeFetcher{page: Page{State: PageOK}}
+	svc := newService(pool, fetch)
+
+	res, err := svc.CheckBot(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.LoggedIn || res.Message != msgCheckOK {
+		t.Errorf("res = %+v, want a live session", res)
+	}
+	// Facebook's own page, with that account's profile; nothing is crawled.
+	if len(fetch.calls) != 1 || !strings.HasSuffix(fetch.calls[0], " https://www.facebook.com/") {
+		t.Errorf("calls = %v, want one fetch of the home page", fetch.calls)
+	}
+	// An account that answers is left exactly as it was.
+	if n := count(t, pool, `SELECT count(*) FROM bot_accounts WHERE id = 1 AND status = 'active'`); n != 1 {
+		t.Error("the account's status was changed by a check")
+	}
+}
+
+// A session that is gone stops the account, as a crawl finding it would, so
+// the admin and the next pass agree about it.
+func TestCheckBotStopsAnAccountThatIsLoggedOut(t *testing.T) {
+	pool, ctx := setup(t)
+	svc := newService(pool, &fakeFetcher{page: Page{State: PageLoggedOut}})
+
+	res, err := svc.CheckBot(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.LoggedIn || res.Status != "error" {
+		t.Errorf("res = %+v, want a stopped account", res)
+	}
+	var status, message string
+	if err := pool.QueryRow(ctx, `SELECT status, coalesce(status_message, '') FROM bot_accounts WHERE id = 1`).Scan(&status, &message); err != nil {
+		t.Fatal(err)
+	}
+	if status != "error" || message != msgCheckLoggedOut {
+		t.Errorf("account = %s/%q, want error with the logged-out message", status, message)
+	}
+}
+
+// A checkpoint is its own status: the crawler never works around one.
+func TestCheckBotReportsACheckpoint(t *testing.T) {
+	pool, ctx := setup(t)
+	svc := newService(pool, &fakeFetcher{page: Page{State: PageCheckpoint}})
+
+	res, err := svc.CheckBot(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.LoggedIn || res.Status != "checkpoint" {
+		t.Errorf("res = %+v, want a checkpoint", res)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM bot_accounts WHERE id = 1 AND status = 'checkpoint'`); n != 1 {
+		t.Error("the account was not put on checkpoint")
+	}
+}
+
+// A check waits for a crawl like a login does: one browser at a time.
+func TestCheckBotIsRefusedWhileAPassRuns(t *testing.T) {
+	pool, ctx := setup(t)
+	svc := newService(pool, &fakeFetcher{page: Page{State: PageOK}})
+	svc.busy.Lock()
+	defer svc.busy.Unlock()
+
+	_, err := svc.CheckBot(ctx, 1)
+	if err == nil || !strings.Contains(err.Error(), msgBusy) {
+		t.Errorf("err = %v, want the busy message", err)
+	}
+}
+
 // hangingFetcher never answers: it returns only once its context is done.
 type hangingFetcher struct{}
 
