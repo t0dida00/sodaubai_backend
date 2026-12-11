@@ -92,6 +92,15 @@ type Request struct {
 	HandledBy string     `json:"handledBy"`
 	// ExpiresAt is when an open request is dismissed by the system; nil once handled.
 	ExpiresAt *time.Time `json:"expiresAt"`
+	// CheckState is how the background read of this link is going: "" when none was
+	// asked for, "queued" while it waits for the worker, "running" while it is read.
+	CheckState string `json:"checkState"`
+	// CheckedAt is when the last read ended; nil when none has.
+	CheckedAt *time.Time `json:"checkedAt"`
+	// CheckError is what the last read said when it failed; "" when it worked.
+	CheckError string `json:"checkError"`
+	// PostID is the draft the last read made; "" when it made none.
+	PostID string `json:"postId"`
 }
 
 // List is the body of GET /admin/post-requests.
@@ -102,6 +111,16 @@ type List struct {
 	PageSize int       `json:"pageSize"`
 	// Counts has every status.
 	Counts map[string]int `json:"counts"`
+	// Checkable is how many open requests "Check all" would read: those not
+	// waiting, being read, or read once. It counts every page, not this one.
+	Checkable int `json:"checkable"`
+}
+
+// CheckInput is the body of a "Check" or "Check all": the crawler account the
+// editor chose to read with. 0 means they chose none, which a Threads link
+// does not need.
+type CheckInput struct {
+	BotID int64 `json:"botId"`
 }
 
 // Decision is an editor's decision on some requests.
@@ -119,11 +138,22 @@ type Service struct {
 	// sent remembers, in memory only, when each visitor sent their suggestions of the last 24 hours.
 	mu   sync.Mutex
 	sent map[string][]time.Time
+
+	// wake tells the check worker that an editor asked for a read (CheckLoop).
+	wake chan struct{}
+
+	// readable judges a link before it is queued, so one nothing can read is
+	// refused at the press. nil when the crawler is off: then nothing is judged.
+	readable Readable
 }
+
+// UseReader tells the service which links can be read, so a press on a link
+// nothing can read is refused at once instead of taking a worker's turn.
+func (s *Service) UseReader(r Readable) { s.readable = r }
 
 // NewService creates a Service; notifier may be nil.
 func NewService(pool *pgxpool.Pool, notifier *notify.Service) *Service {
-	return &Service{pool: pool, notify: notifier, now: time.Now, sent: map[string][]time.Time{}}
+	return &Service{pool: pool, notify: notifier, now: time.Now, sent: map[string][]time.Time{}, wake: make(chan struct{}, 1)}
 }
 
 // allow counts one suggestion by client within its daily limit; false when
@@ -267,8 +297,49 @@ func (s *Service) List(ctx context.Context, status string, page int) (List, erro
 			at := post.InVietnam(r.CreatedAt.Add(Patience))
 			items[i].ExpiresAt = &at
 		}
+		// How the background read is going, so the admin can follow it as it follows a crawl.
+		switch {
+		case r.CheckStartedAt != nil:
+			items[i].CheckState = "running"
+		case r.CheckRequestedAt != nil:
+			items[i].CheckState = "queued"
+		}
+		if r.CheckedAt != nil {
+			at := post.InVietnam(*r.CheckedAt)
+			items[i].CheckedAt = &at
+		}
+		if r.CheckError != nil {
+			items[i].CheckError = *r.CheckError
+		}
+		if r.PostID != nil {
+			items[i].PostID = *r.PostID
+		}
 	}
-	return List{Items: items, Total: total, Page: page, PageSize: PageSize, Counts: counts}, nil
+	// What "Check all" would read, over every page, so the button promises exactly
+	// what pressing it does: the same candidates, narrowed the same way.
+	checkable, err := s.checkable(ctx)
+	if err != nil {
+		return List{}, err
+	}
+	return List{Items: items, Total: total, Page: page, PageSize: PageSize, Counts: counts, Checkable: len(checkable)}, nil
+}
+
+// checkable is the open requests nobody has read whose links something can
+// actually read. "Check all" and its count both go through it, so the number
+// on the button is the number it queues.
+func (s *Service) checkable(ctx context.Context) ([]int64, error) {
+	rows, err := sqlc.New(s.pool).ListCheckablePostRequests(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, 0, len(rows))
+	for _, r := range rows {
+		if s.readable != nil && s.readable.CheckReadable(ctx, r.Url) != nil {
+			continue
+		}
+		ids = append(ids, r.ID)
+	}
+	return ids, nil
 }
 
 // Decide gives some requests a status (done, dismissed, or open again) and
@@ -330,6 +401,8 @@ func PurgeLoop(ctx context.Context, svc *Service, every time.Duration, logger *s
 //	POST /post-requests                   {url, note, name, email} → 201 {id}
 //	GET  /admin/post-requests?status&page → List
 //	POST /admin/post-requests/status      {ids, status}           → {changed}
+//	POST /admin/post-requests/check       {botId}                 → {queued}
+//	POST /admin/post-requests/{id}/check  {botId}                 → 202 {queued}
 func Register(r *httpx.Router, svc *Service, authSvc *auth.Service, logger *slog.Logger) {
 	protect := func(fn http.HandlerFunc) http.HandlerFunc { return authSvc.Require(logger, fn) }
 
@@ -358,5 +431,33 @@ func Register(r *httpx.Router, svc *Service, authSvc *auth.Service, logger *slog
 		}
 		n, err := svc.Decide(req.Context(), auth.EditorFrom(req.Context()), d)
 		httpx.Respond(w, req, logger, map[string]int64{"changed": n}, err)
+	}))
+	// "Check all": records a read for every open request not read yet, and answers at once.
+	// Registered before the {id} route so "check" is never read as an id.
+	r.Handle(http.MethodPost, "/admin/post-requests/check", protect(func(w http.ResponseWriter, req *http.Request) {
+		var in CheckInput
+		if req.ContentLength > 0 && !httpx.DecodeJSON(w, req, &in) {
+			return
+		}
+		n, err := svc.RequestChecks(req.Context(), in.BotID)
+		httpx.Respond(w, req, logger, map[string]int64{"queued": n}, err)
+	}))
+	// "Check": the read is only recorded here and answered at once; a worker reads the
+	// link in the background and the admin follows it, the way it follows a crawl.
+	r.Handle(http.MethodPost, "/admin/post-requests/{id}/check", protect(func(w http.ResponseWriter, req *http.Request) {
+		id, err := strconv.ParseInt(req.PathValue("id"), 10, 64)
+		if err != nil {
+			httpx.Error(w, http.StatusNotFound, msgNotFound)
+			return
+		}
+		var in CheckInput
+		if req.ContentLength > 0 && !httpx.DecodeJSON(w, req, &in) {
+			return
+		}
+		if err := svc.RequestCheck(req.Context(), id, in.BotID); err != nil {
+			httpx.Respond(w, req, logger, nil, err)
+			return
+		}
+		httpx.JSON(w, http.StatusAccepted, map[string]bool{"queued": true})
 	}))
 }
