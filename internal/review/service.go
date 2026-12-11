@@ -285,6 +285,23 @@ func (s *Service) setState(ctx context.Context, editor auth.Editor, id, to strin
 		err := q.SetPostState(ctx, sqlc.SetPostStateParams{
 			ID: id, State: sqlc.PostState(to), EditorID: editorID(editor), RemovalReason: reason, RemovalNote: removal.Note,
 		})
+		if err != nil {
+			return "", nil, err
+		}
+		// A post that came from a suggestion settles its request too: once the draft is
+		// published or rejected there is nothing left for an editor to decide, so it
+		// leaves the Open tab by itself (decided 2026-12-11).
+		if to != StateDraft {
+			requestStatus := "dismissed"
+			if to == StatePublished {
+				requestStatus = "done"
+			}
+			if _, err := q.ClosePostRequestsOfPost(ctx, sqlc.ClosePostRequestsOfPostParams{
+				PostID: &id, Status: requestStatus, EditorID: editorID(editor),
+			}); err != nil {
+				return "", nil, err
+			}
+		}
 		details := map[string]string{"from": before.State, "to": to}
 		if reason != nil {
 			details["reason"], details["note"] = *reason, removal.Note
